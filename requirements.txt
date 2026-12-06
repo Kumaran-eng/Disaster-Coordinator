@@ -1,0 +1,6 @@
+# Core HTTP server & SQLite use Python's standard library.
+# LangGraph orchestration + Groq (openai/gpt-oss-120b) uses:
+langgraph>=1.0.0
+langchain-core>=1.0.0
+langchain-openai>=1.0.0
+openai>=1.0.0

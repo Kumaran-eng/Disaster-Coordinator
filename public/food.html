@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f3ef"><title>Food supply team · Community Support</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page-kind="protected" data-default-role="food">
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span>Community Support</a>
+      <span class="top-status"><i></i><span id="statusText">Checking access…</span></span>
+      <div class="top-actions">
+        <button class="notification-button" id="notificationButton" type="button" aria-label="Notifications, 0 unread" aria-expanded="false" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notificationCount" hidden>0</span></button>
+        <button class="text-button" id="logoutButton" hidden>Sign out</button>
+      </div>
+      <section class="notification-panel" id="notificationPanel" aria-label="Notifications" hidden><div class="notification-panel-heading"><b>Notifications</b><button id="closeNotifications" type="button" aria-label="Close notifications">×</button></div><ol id="notificationList" class="notification-list"></ol><p id="notificationEmpty" class="notification-empty">New updates will appear here.</p></section>
+    </header>
+    <section class="content" id="appContent" aria-live="polite">
+      <section class="access-denied" id="accessDenied" hidden>
+        <p class="eyebrow">ACCESS RESTRICTED</p>
+        <h1>Access denied.</h1>
+        <p id="accessDeniedMessage">You do not have permission to open this dashboard.</p>
+        <div class="access-actions">
+          <button class="primary-button" id="goOwnWorkspace" type="button">Go to my workspace</button>
+          <button class="secondary-button" id="switchAccountButton" type="button">Sign out &amp; switch account</button>
+        </div>
+      </section>
+      <section class="workspace" id="workspace" hidden>
+        <div class="workspace-heading"><div><p class="eyebrow" id="workspaceEyebrow">FOOD SUPPLY TEAM</p><h1 id="workspaceTitle">Your response workspace</h1></div><span class="live-pill"><i></i> Live updates</span></div>
+        <div class="setup-card" id="teamSetup" hidden><p class="lead">Set your current location and available resources. You can update this any time.</p><form id="teamForm" class="team-form"><label>Team location<input name="location_label" placeholder="e.g. Kalpetta, Wayanad" required></label><button class="location-button" type="button" id="teamLocationButton">⌖ Use my location</button><input type="hidden" name="latitude"><input type="hidden" name="longitude"><div class="resource-fields" id="resourceFields"></div><label class="availability"><input name="available" type="checkbox" checked> Available to receive assignments</label><button class="primary-button" type="submit">Save team profile</button></form></div>
+        <section class="team-board" id="teamBoard" hidden><div class="board-header"><div><p class="eyebrow">INCOMING TASKS</p><h2>Assignment inbox</h2></div><button class="secondary-button" id="editProfile" type="button">Edit availability</button></div><div id="assignments" class="assignment-list"></div></section>
+      </section>
+    </section>
+    <div class="toast" id="toast" role="status"></div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f3ef"><title>Community Support</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page-kind="chooser">
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span>Community Support</a>
+      <span class="top-status"><i></i><span id="statusText">Choose a workspace</span></span>
+      <div class="top-actions">
+        <button class="notification-button" id="notificationButton" type="button" aria-label="Notifications, 0 unread" aria-expanded="false" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notificationCount" hidden>0</span></button>
+        <button class="text-button" id="logoutButton" hidden>Sign out</button>
+      </div>
+      <section class="notification-panel" id="notificationPanel" aria-label="Notifications" hidden><div class="notification-panel-heading"><b>Notifications</b><button id="closeNotifications" type="button" aria-label="Close notifications">×</button></div><ol id="notificationList" class="notification-list"></ol><p id="notificationEmpty" class="notification-empty">New updates will appear here.</p></section>
+    </header>
+    <section class="content" id="appContent" aria-live="polite">
+      <section class="welcome" id="roleView">
+        <div class="session-banner" id="sessionBanner" hidden>
+          <span id="sessionBannerText"></span>
+          <div class="session-banner-actions">
+            <button class="secondary-button" id="continueWorkspaceButton" type="button">Open workspace</button>
+            <button class="secondary-button" id="bannerLogoutButton" type="button">Sign out</button>
+          </div>
+        </div>
+        <p class="eyebrow">COMMUNITY RESPONSE NETWORK</p>
+        <h1>Help gets there<br>when we work together.</h1>
+        <p class="lead">Sign in to request support or coordinate a local response.</p>
+        <div class="role-grid">
+          <button class="role-card" data-role="people"><span class="role-icon">◎</span><span><b>People</b><small>Request help nearby</small></span><span class="arrow">↗</span></button>
+          <button class="role-card" data-role="food"><span class="role-icon">◒</span><span><b>Food supply team</b><small>Coordinate food support</small></span><span class="arrow">↗</span></button>
+          <button class="role-card" data-role="rescue"><span class="role-icon">⌁</span><span><b>Rescue team</b><small>Coordinate rescue support</small></span><span class="arrow">↗</span></button>
+          <button class="role-card" data-role="hospital"><span class="role-icon">＋</span><span><b>Hospital team</b><small>Coordinate medical support</small></span><span class="arrow">↗</span></button>
+          <button class="role-card" data-role="local_officer"><span class="role-icon">&#8982;</span><span><b>Local officer</b><small>Report hazards and road incidents</small></span><span class="arrow">&#8599;</span></button>
+        </div>
+        <p class="fine-print">Your location is used only to find the closest available team.</p>
+      </section>
+    </section>
+    <div class="toast" id="toast" role="status"></div>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+node_modules/
+*.sqlite3*
+*.db
+community.sqlite3
+community.sqlite3-shm
+community.sqlite3-wal
