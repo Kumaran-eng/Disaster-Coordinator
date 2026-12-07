@@ -30,15 +30,58 @@
         </div>
       </section>
       <section class="workspace" id="workspace" hidden>
-        <div class="workspace-heading"><div><p class="eyebrow" id="workspaceEyebrow">LOCAL OFFICER</p><h1 id="workspaceTitle">Local officer field desk</h1></div><span class="live-pill"><i></i> Live updates</span></div>
+        <div class="workspace-heading workspace-heading-switch"><p class="eyebrow" id="workspaceEyebrow">LOCAL OFFICER</p><div class="mode-switch" id="workspaceModeSwitch" role="tablist" aria-label="Officer workspace mode" hidden><button class="mode-tab" id="tabModeChat" type="button" role="tab" aria-selected="false" data-mode="chat">Chat</button><button class="mode-tab is-active" id="tabModeWork" type="button" role="tab" aria-selected="true" data-mode="work">Report</button></div><span class="live-pill"><i></i> Live updates</span></div>
+        <div class="guided-chat-layout" id="officerGuidedChat" hidden>
+          <div class="messages" id="officerGuidedMessages" aria-live="polite"></div>
+          <div class="guided-composer-wrap">
+            <div class="picker quick-replies" id="officerPicker" hidden aria-label="Quick answer options">
+              <div class="picker-heading"><span id="officerPickerTitle">Select option</span><span class="picker-badge"><i></i> Choose one</span></div>
+              <div class="quick-reply-options" id="officerPickerOptions"></div>
+            </div>
+            <form class="composer" id="officerGuidedForm">
+              <div class="location-row" id="officerGuidedLocationRow" hidden><label>Quick GPS</label><button class="location-button" id="officerGuidedGpsBtn" type="button">⌖ Use my location</button><span>Or type a Wayanad landmark below</span></div>
+              <div class="compose-line"><textarea id="officerGuidedInput" rows="1" placeholder="Type your update or choose above…"></textarea><button class="send-button" id="officerGuidedSend" aria-label="Send update" type="submit">↑</button></div>
+              <div class="composer-hint">↵ to send · <button class="pill-action" id="officerSwitchToWorkBtn" type="button">Switch to Report map &amp; form</button></div>
+            </form>
+          </div>
+        </div>
         <section class="officer-board" id="officerBoard" hidden aria-label="Local officer hazard reporting">
           <div class="officer-layout">
             <form id="officerReportForm" class="officer-form">
-              <p class="eyebrow">FIELD REPORT</p><h2>Report a local hazard</h2>
-              <p class="officer-help">Describe what you observed. The assistant will classify the report for the map.</p>
-              <label>What happened?<textarea name="message" rows="4" minlength="5" maxlength="2000" placeholder="Example: Rockfall is blocking one lane near the Kalpetta–Meppadi road." required></textarea></label>
-              <label>Place, road, or landmark<input name="location_label" placeholder="e.g. meppadi bridge, Wayanad" required></label>
-              <div class="officer-location-actions"><button class="location-button" id="officerUseLocation" type="button">Use my location</button><span id="officerLocationStatus">Type a landmark to auto-pin, or click map</span></div>
+              <div class="panel-head-row">
+                <div><p class="eyebrow">FIELD REPORT</p><h2>Report a local hazard</h2></div>
+                <span class="panel-status-chip"><i></i> Map sync</span>
+              </div>
+              <p class="officer-help">Select hazard type, enter the location, and set area intensity for the live map.</p>
+              <div class="field-block">
+                <span class="field-section-label">Incident type</span>
+                <div class="field-chip-group" id="officerQuickTypes" role="group" aria-label="Quick incident type">
+                  <button type="button" class="field-chip" data-hazard-template="Rockfall blocking road near ">▲ Rockfall</button>
+                  <button type="button" class="field-chip" data-hazard-template="Flooding and waterlogging blocking road near ">~ Flooding</button>
+                  <button type="button" class="field-chip" data-hazard-template="Landslide debris blocking route near ">⛰ Landslide</button>
+                  <button type="button" class="field-chip" data-hazard-template="Road blocked due to fallen trees or damage near ">! Blocked road</button>
+                  <button type="button" class="field-chip" data-hazard-template="Hazard cleared and road reopened near ">✓ Cleared</button>
+                </div>
+              </div>
+              <label>What happened?<textarea name="message" rows="3" minlength="5" maxlength="2000" placeholder="Example: Rockfall is blocking one lane near the Kalpetta–Meppadi road." required></textarea></label>
+              <div class="location-field-box">
+                <div class="location-field-top">
+                  <label for="officerLocationInput">Place, road, or landmark</label>
+                  <button class="location-button" id="officerUseLocation" type="button">⌖ Use my location</button>
+                </div>
+                <input id="officerLocationInput" name="location_label" placeholder="e.g. meppadi bridge, Wayanad" required>
+                <span class="location-status-line" id="officerLocationStatus">Type a landmark to auto-pin, or click map</span>
+              </div>
+              <div class="field-block">
+                <span class="field-section-label">Area intensity (heatmap)</span>
+                <div class="severity-selector" role="radiogroup" aria-label="Area hazard intensity">
+                  <label class="severity-option"><input type="radio" name="severity" value="" checked><span>Auto (AI)</span></label>
+                  <label class="severity-option sev-low"><input type="radio" name="severity" value="low"><span><i></i>Low</span></label>
+                  <label class="severity-option sev-medium"><input type="radio" name="severity" value="medium"><span><i></i>Medium</span></label>
+                  <label class="severity-option sev-high"><input type="radio" name="severity" value="high"><span><i></i>High</span></label>
+                  <label class="severity-option sev-critical"><input type="radio" name="severity" value="critical"><span><i></i>Critical</span></label>
+                </div>
+              </div>
               <input type="hidden" name="latitude"><input type="hidden" name="longitude">
               <button class="primary-button" id="officerSubmit" type="submit">Analyze and add report</button>
               <p class="officer-disclaimer">Reports are officer observations. Map intensity reflects reported severity, not a forecast.</p>

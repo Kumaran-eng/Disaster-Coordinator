@@ -10,3 +10,4 @@ node_modules/
 community.sqlite3
 community.sqlite3-shm
 community.sqlite3-wal
+demo-vercel/

@@ -30,7 +30,29 @@
         </div>
       </section>
       <section class="workspace" id="workspace" hidden>
-        <div class="workspace-heading"><div><p class="eyebrow" id="workspaceEyebrow">HOSPITAL TEAM</p><h1 id="workspaceTitle">Your response workspace</h1></div><span class="live-pill"><i></i> Live updates</span></div>
+        <div class="workspace-heading workspace-heading-switch"><p class="eyebrow" id="workspaceEyebrow">HOSPITAL TEAM</p><div class="mode-switch" id="workspaceModeSwitch" role="tablist" aria-label="Workspace mode" hidden><button class="mode-tab" id="tabModeChat" type="button" role="tab" aria-selected="false" data-mode="chat">Chat</button><button class="mode-tab is-active" id="tabModeWork" type="button" role="tab" aria-selected="true" data-mode="work">Work</button></div><span class="live-pill"><i></i> Live updates</span></div>
+        <div class="team-welcome" id="teamWelcome" hidden>
+          <div class="welcome-orbit" aria-hidden="true"><span class="orbit-core"></span><span class="orbit-ring"></span><span class="orbit-ring ring-two"></span><span class="orbit-star star-one">✳</span><span class="orbit-star star-two">✦</span></div>
+          <p class="eyebrow">TEAM WORKSPACE</p>
+          <h2 id="teamWelcomeTitle">Hospital team</h2>
+          <p class="lead" id="teamWelcomeDesc">Share your available ambulances, beds, doctors, and hospital location.</p>
+          <button class="start-button" id="teamStartButton" type="button">Start <span aria-hidden="true">→</span></button>
+          <button class="back-link" id="teamUseFormButton" type="button">Or fill quick setup form</button>
+        </div>
+        <div class="guided-chat-layout" id="teamGuidedChat" hidden>
+          <div class="messages" id="teamGuidedMessages" aria-live="polite"></div>
+          <div class="guided-composer-wrap">
+            <div class="picker quick-replies" id="teamPicker" hidden aria-label="Quick answer options">
+              <div class="picker-heading"><span id="teamPickerTitle">Select option</span><span class="picker-badge"><i></i> Choose one</span></div>
+              <div class="quick-reply-options" id="teamPickerOptions"></div>
+            </div>
+            <form class="composer" id="teamGuidedForm">
+              <div class="location-row" id="teamGuidedLocationRow" hidden><label>Quick GPS</label><button class="location-button" id="teamGuidedGpsBtn" type="button">⌖ Use my location</button><span>Or type a Wayanad landmark below</span></div>
+              <div class="compose-line"><textarea id="teamGuidedInput" rows="1" placeholder="Type your answer…"></textarea><button class="send-button" id="teamGuidedSend" aria-label="Send answer" type="submit">↑</button></div>
+              <div class="composer-hint">↵ to send · <button class="pill-action" id="teamSwitchToFormBtn" type="button">Switch to compact form</button></div>
+            </form>
+          </div>
+        </div>
         <div class="setup-card" id="teamSetup" hidden><p class="lead">Set your current location and available resources. You can update this any time.</p><form id="teamForm" class="team-form"><label>Team location<input name="location_label" placeholder="e.g. Kalpetta, Wayanad" required></label><button class="location-button" type="button" id="teamLocationButton">⌖ Use my location</button><input type="hidden" name="latitude"><input type="hidden" name="longitude"><div class="resource-fields" id="resourceFields"></div><label class="availability"><input name="available" type="checkbox" checked> Available to receive assignments</label><button class="primary-button" type="submit">Save team profile</button></form></div>
         <section class="team-board" id="teamBoard" hidden><div class="board-header"><div><p class="eyebrow">INCOMING TASKS</p><h2>Assignment inbox</h2></div><button class="secondary-button" id="editProfile" type="button">Edit availability</button></div><div id="assignments" class="assignment-list"></div></section>
       </section>

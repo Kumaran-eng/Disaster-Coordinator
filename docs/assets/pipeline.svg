@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" role="img" aria-label="Community Support dispatch pipeline: Citizen intake to Triage to Hazard Check to Coordinator to Role Workspaces">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#536e5d"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="260" rx="18" fill="#f7f6f2" stroke="#e4e3db"/>
+
+  <!-- Step 1 -->
+  <g transform="translate(24, 34)">
+    <rect width="206" height="190" rx="14" fill="#fffefa" stroke="#dfded6"/>
+    <text x="16" y="30" fill="#859386" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5">1 · PEOPLE INTAKE</text>
+    <text x="16" y="56" fill="#292b28" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Chat, Voice, or Call</text>
+    <text x="16" y="84" fill="#5e625a" font-family="system-ui, sans-serif" font-size="12.5">• Guided popup picker</text>
+    <text x="16" y="106" fill="#5e625a" font-family="system-ui, sans-serif" font-size="12.5">• GPS or Wayanad place</text>
+    <text x="16" y="128" fill="#5e625a" font-family="system-ui, sans-serif" font-size="12.5">• Multi-turn voice call</text>
+    <rect x="16" y="148" width="174" height="26" rx="13" fill="#edf2ec"/>
+    <text x="103" y="165" text-anchor="middle" fill="#405748" font-family="system-ui, sans-serif" font-size="11" font-weight="700">EN · TA · ML · HI</text>
+  </g>
+  <line x1="234" y1="129" x2="262" y2="129" stroke="#536e5d" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Step 2 -->
+  <g transform="translate(268, 34)">
+    <rect width="206" height="190" rx="14" fill="#fffefa" stroke="#dfded6"/>
+    <text x="16" y="30" fill="#859386" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5">2 · TRIAGE &amp; CLARIFY</text>
+    <text x="16" y="56" fill="#292b28" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Extract &amp; Verify</text>
+    <text x="16" y="84" fill="#5e625a" font-family="system-ui, sans-serif" font-size="12.5">• Food / Rescue / Hospital</text>
+    <text x="16" y="106" fill="#5e625a" font-family="system-ui, sans-serif" font-size="12.5">• Subtype: flood / structural</text>
+    <text x="16" y="128" fill="#5e625a" font-family="system-ui, sans-serif" font-size="12.5">• Asks count if missing</text>
+    <rect x="16" y="148" width="174" height="26" rx="13" fill="#fdf6ea"/>
+    <text x="103" y="165" text-anchor="middle" fill="#8c6e28" font-family="system-ui, sans-serif" font-size="11" font-weight="700">needs_count → clarify</text>
+  </g>
+  <line x1="478" y1="129" x2="506" y2="129" stroke="#536e5d" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Step 3 -->
+  <g transform="translate(512, 34)">
+    <rect width="214" height="190" rx="14" fill="#29312a" stroke="#405748"/>
+    <text x="16" y="30" fill="#a8c2ad" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5">3 · HAZARD CORRIDOR</text>
+    <text x="16" y="56" fill="#fffefa" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Officer &amp; 5 km Check</text>
+    <text x="16" y="84" fill="#d3ddd4" font-family="system-ui, sans-serif" font-size="12.5">• Reads Officer map pins</text>
+    <text x="16" y="106" fill="#d3ddd4" font-family="system-ui, sans-serif" font-size="12.5">• Checks route segments</text>
+    <text x="16" y="128" fill="#d3ddd4" font-family="system-ui, sans-serif" font-size="12.5">• Skips blocked corridors</text>
+    <rect x="16" y="148" width="182" height="26" rx="13" fill="rgba(216,61,56,0.22)" stroke="rgba(216,61,56,0.45)"/>
+    <text x="107" y="165" text-anchor="middle" fill="#f7b7b5" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Pairs Rescue Clearance</text>
+  </g>
+  <line x1="730" y1="129" x2="758" y2="129" stroke="#536e5d" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Step 4 -->
+  <g transform="translate(764, 34)">
+    <rect width="412" height="190" rx="14" fill="#fffefa" stroke="#dfded6"/>
+    <text x="16" y="30" fill="#859386" font-family="system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5">4 · COORDINATED DISPATCH &amp; LIVE DASHBOARDS</text>
+    <g transform="translate(16, 46)" font-family="system-ui, sans-serif">
+      <rect x="0" y="0" width="184" height="58" rx="10" fill="#f4f0e5" stroke="#e4dcc8"/>
+      <text x="12" y="23" fill="#5e4f30" font-size="13" font-weight="700">Food Supply Team</text>
+      <text x="12" y="42" fill="#7c6d4d" font-size="11">Splits load across kitchens</text>
+
+      <rect x="196" y="0" width="184" height="58" rx="10" fill="#f5eee7" stroke="#e6d6c8"/>
+      <text x="208" y="23" fill="#704d31" font-size="13" font-weight="700">Rescue Team</text>
+      <text x="208" y="42" fill="#8c674a" font-size="11">Boats / Radar + road clear</text>
+
+      <rect x="0" y="70" width="184" height="58" rx="10" fill="#eaf0ed" stroke="#cfe0d8"/>
+      <text x="12" y="93" fill="#35574d" font-size="13" font-weight="700">Hospital Team</text>
+      <text x="12" y="112" fill="#52746a" font-size="11">Beds + Doctors + Ambulance</text>
+
+      <rect x="196" y="70" width="184" height="58" rx="10" fill="#eef1f4" stroke="#d5dce3"/>
+      <text x="208" y="93" fill="#394c5e" font-size="13" font-weight="700">Local Officer Map</text>
+      <text x="208" y="112" fill="#576a7c" font-size="11">Satellite pins + Heatmap</text>
+    </g>
+  </g>
+</svg>

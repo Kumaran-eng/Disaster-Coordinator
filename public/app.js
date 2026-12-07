@@ -27,6 +27,38 @@ const SESSION_TOKEN_KEY = 'cs_tab_session_token';
 const SESSION_USER_KEY = 'cs_tab_session_user';
 const DRAFT_REQUEST_KEY = 'cs_people_draft';
 
+function setButtonLoading(button, loading, loadingLabel = null) {
+  if (!button) return;
+  if (loading) {
+    if (button.dataset.loadingPrevLabel === undefined) {
+      button.dataset.loadingPrevLabel = button.getAttribute('aria-label') || '';
+    }
+    button.disabled = true;
+    button.classList.add('is-loading');
+    button.setAttribute('aria-busy', 'true');
+    if (loadingLabel) button.setAttribute('aria-label', loadingLabel);
+  } else {
+    button.disabled = false;
+    button.classList.remove('is-loading');
+    button.removeAttribute('aria-busy');
+    if (button.dataset.loadingPrevLabel !== undefined) {
+      if (button.dataset.loadingPrevLabel) button.setAttribute('aria-label', button.dataset.loadingPrevLabel);
+      else button.removeAttribute('aria-label');
+      delete button.dataset.loadingPrevLabel;
+    }
+  }
+}
+
+async function withButtonLoading(button, task, loadingLabel = null) {
+  if (button?.disabled) return;
+  setButtonLoading(button, true, loadingLabel);
+  try {
+    return await task();
+  } finally {
+    setButtonLoading(button, false);
+  }
+}
+
 const pageKind = document.body.dataset.pageKind || 'chooser';
 const defaultRole = document.body.dataset.defaultRole || null;
 
@@ -344,7 +376,7 @@ async function performLogout(redirectTarget = null) {
 }
 
 if ($('#logoutButton')) {
-  $('#logoutButton').addEventListener('click', () => performLogout());
+  $('#logoutButton').addEventListener('click', () => withButtonLoading($('#logoutButton'), () => performLogout(), 'Signing out…'));
 }
 
 // --- Geolocation helper ---
@@ -436,7 +468,7 @@ function initOfficerMap() {
     attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
   }).addTo(officerMap);
   officerHeat = typeof L.heatLayer === 'function' ? L.heatLayer([], {
-    radius: 31, blur: 22, maxZoom: 14, minOpacity: 0.3,
+    radius: 34, blur: 20, maxZoom: 14, max: 1.0, minOpacity: 0.42,
     gradient: { 0.25: '#55a66d', 0.5: '#ebcc4a', 0.75: '#ed873b', 1: '#d83d38' },
   }).addTo(officerMap) : null;
   officerReportMarkers = L.layerGroup().addTo(officerMap);
@@ -450,37 +482,36 @@ function initOfficerMap() {
 }
 
 function renderOfficerReports(reports) {
-  officerReports = reports;
   const activeReports = reports.filter((r) => (r.status || 'active') !== 'cleared');
+  officerReports = activeReports;
   const count = activeReports.length;
-  $('#officerReportCount').textContent = `${count} active · ${reports.length} total`;
+  $('#officerReportCount').textContent = `${count} ${count === 1 ? 'report' : 'reports'}`;
   const list = $('#officerReportList');
   list.replaceChildren();
-  $('#officerReportsEmpty').hidden = reports.length > 0;
+  $('#officerReportsEmpty').hidden = count > 0;
   if (officerMap) {
     if (officerHeat) officerHeat.setLatLngs(activeReports.map((r) => [Number(r.latitude), Number(r.longitude), officerSeverityWeight(r.severity)]));
     officerReportMarkers.clearLayers();
-    for (const report of reports) {
-      const isCleared = (report.status || 'active') === 'cleared';
+    for (const report of activeReports) {
       const marker = L.circleMarker([Number(report.latitude), Number(report.longitude)], {
-        radius: isCleared ? 6 : 8,
+        radius: 8,
         color: '#fffefa',
         weight: 2,
-        fillColor: isCleared ? '#8a9188' : officerSeverityColor(report.severity),
-        fillOpacity: isCleared ? 0.55 : 0.95,
+        fillColor: officerSeverityColor(report.severity),
+        fillOpacity: 0.95,
       });
       const popup = document.createElement('div');
       const title = document.createElement('strong');
       const detail = document.createElement('p');
       const place = document.createElement('small');
-      title.textContent = `${report.hazard_type.replaceAll('_', ' ')} · ${report.severity}${isCleared ? ' (Cleared)' : ''}`;
+      title.textContent = `${report.hazard_type.replaceAll('_', ' ')} · ${report.severity}`;
       detail.textContent = report.raw_message;
       place.textContent = report.location_label;
       popup.append(title, detail, place);
       marker.bindPopup(popup).addTo(officerReportMarkers);
     }
   }
-  for (const report of reports.slice(0, 20)) {
+  for (const report of activeReports.slice(0, 20)) {
     const status = report.status || 'active';
     const row = document.createElement('li');
     row.className = 'officer-report-row';
@@ -489,7 +520,7 @@ function renderOfficerReports(reports) {
     const text = document.createElement('span');
     const meta = document.createElement('small');
     button.type = 'button';
-    button.className = `officer-report-item ${status === 'cleared' ? 'is-cleared' : ''}`;
+    button.className = 'officer-report-item';
     button.dataset.latitude = report.latitude;
     button.dataset.longitude = report.longitude;
     heading.className = 'officer-report-title';
@@ -502,14 +533,12 @@ function renderOfficerReports(reports) {
     meta.textContent = `${report.summary} · ${report.location_label} · ${report.officer_name || 'Local officer'} · ${parseServerDate(report.created_at).toLocaleString()}`;
     button.append(heading, text, meta);
     row.append(button);
-    if (status !== 'cleared') {
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.className = 'secondary-button clear-hazard-button';
-      clearBtn.dataset.clearReport = report.id;
-      clearBtn.textContent = 'Mark cleared';
-      row.append(clearBtn);
-    }
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'secondary-button clear-hazard-button';
+    clearBtn.dataset.clearReport = report.id;
+    clearBtn.textContent = 'Mark cleared';
+    row.append(clearBtn);
     list.append(row);
   }
 }
@@ -520,18 +549,14 @@ async function loadOfficerReports() {
 }
 
 if ($('#officerUseLocation')) {
-  $('#officerUseLocation').addEventListener('click', async () => {
-    const button = $('#officerUseLocation');
-    button.disabled = true;
+  $('#officerUseLocation').addEventListener('click', () => withButtonLoading($('#officerUseLocation'), async () => {
     try {
       const coords = await locate();
       setOfficerPoint(coords.latitude, coords.longitude, 'Current device location', 'manual');
     } catch (error) {
       toast(error.message);
-    } finally {
-      button.disabled = false;
     }
-  });
+  }, 'Getting location…'));
 }
 
 if ($('#officerReportForm')) {
@@ -565,6 +590,19 @@ if ($('#officerReportForm')) {
     });
   }
 
+  if ($('#officerQuickTypes')) {
+    $('#officerQuickTypes').addEventListener('click', (event) => {
+      const chip = event.target.closest('.field-chip');
+      if (!chip) return;
+      $('#officerQuickTypes').querySelectorAll('.field-chip').forEach((el) => el.classList.toggle('is-selected', el === chip));
+      const loc = officerFormEl.elements.location_label.value.trim();
+      const tpl = chip.dataset.hazardTemplate || '';
+      officerFormEl.elements.message.value = loc ? `${tpl}${loc}.` : tpl;
+      if (!loc) officerFormEl.elements.location_label.focus();
+      else officerFormEl.elements.message.focus();
+    });
+  }
+
   officerFormEl.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!user || user.role !== 'local_officer') {
@@ -579,47 +617,51 @@ if ($('#officerReportForm')) {
       return;
     }
     const button = $('#officerSubmit');
-    button.disabled = true;
-    try {
-      let lat = Number(form.elements.latitude.value) || 0;
-      let lon = Number(form.elements.longitude.value) || 0;
-      if (!form.elements.latitude.value || !form.elements.longitude.value) {
-        const geo = await resolveOfficerLandmark(locationText);
-        if (geo) {
-          lat = geo.latitude;
-          lon = geo.longitude;
-          setOfficerPoint(lat, lon, '', 'auto');
+    await withButtonLoading(button, async () => {
+      try {
+        let lat = Number(form.elements.latitude.value) || 0;
+        let lon = Number(form.elements.longitude.value) || 0;
+        if (!form.elements.latitude.value || !form.elements.longitude.value) {
+          const geo = await resolveOfficerLandmark(locationText);
+          if (geo) {
+            lat = geo.latitude;
+            lon = geo.longitude;
+            setOfficerPoint(lat, lon, '', 'auto');
+          }
         }
+        const selectedSeverity = String(values.get('severity') || '').trim();
+        const { report } = await api('/api/officer/reports', {
+          method: 'POST',
+          body: JSON.stringify({
+            message: values.get('message'),
+            location_label: locationText,
+            latitude: lat,
+            longitude: lon,
+            ...(selectedSeverity ? { severity: selectedSeverity } : {}),
+          }),
+        });
+        form.elements.message.value = '';
+        form.elements.location_label.value = '';
+        form.elements.latitude.value = '';
+        form.elements.longitude.value = '';
+        const autoSev = form.querySelector('input[name="severity"][value=""]');
+        if (autoSev) autoSev.checked = true;
+        $('#officerQuickTypes')?.querySelectorAll('.field-chip').forEach((el) => el.classList.remove('is-selected'));
+        officerPinSource = 'none';
+        if (officerSelectionMarker) {
+          officerSelectionMarker.remove();
+          officerSelectionMarker = null;
+        }
+        $('#officerLocationStatus').textContent = 'Type a landmark to auto-pin, or click map';
+        toast(`${report.hazardType.replaceAll('_', ' ')} report added · ${report.severity}`);
+        await loadOfficerReports();
+        if (officerMap && Number.isFinite(Number(report.latitude)) && Number.isFinite(Number(report.longitude))) {
+          officerMap.setView([Number(report.latitude), Number(report.longitude)], Math.max(officerMap.getZoom(), 13));
+        }
+      } catch (error) {
+        toast(error.message);
       }
-      const { report } = await api('/api/officer/reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          message: values.get('message'),
-          location_label: locationText,
-          latitude: lat,
-          longitude: lon,
-        }),
-      });
-      form.elements.message.value = '';
-      form.elements.location_label.value = '';
-      form.elements.latitude.value = '';
-      form.elements.longitude.value = '';
-      officerPinSource = 'none';
-      if (officerSelectionMarker) {
-        officerSelectionMarker.remove();
-        officerSelectionMarker = null;
-      }
-      $('#officerLocationStatus').textContent = 'Type a landmark to auto-pin, or click map';
-      toast(`${report.hazardType.replaceAll('_', ' ')} report added · ${report.severity}`);
-      await loadOfficerReports();
-      if (officerMap && Number.isFinite(Number(report.latitude)) && Number.isFinite(Number(report.longitude))) {
-        officerMap.setView([Number(report.latitude), Number(report.longitude)], Math.max(officerMap.getZoom(), 13));
-      }
-    } catch (error) {
-      toast(error.message);
-    } finally {
-      button.disabled = false;
-    }
+    }, 'Submitting report…');
   });
 }
 
@@ -627,18 +669,18 @@ if ($('#officerReportList')) {
   $('#officerReportList').addEventListener('click', async (event) => {
     const clearBtn = event.target.closest('[data-clear-report]');
     if (clearBtn) {
-      clearBtn.disabled = true;
-      try {
-        await api(`/api/officer/reports/${encodeURIComponent(clearBtn.dataset.clearReport)}/status`, {
-          method: 'POST',
-          body: JSON.stringify({ status: 'cleared' }),
-        });
-        toast('Hazard marked cleared. Active teams updated.');
-        await loadOfficerReports();
-      } catch (err) {
-        toast(err.message);
-        clearBtn.disabled = false;
-      }
+      await withButtonLoading(clearBtn, async () => {
+        try {
+          await api(`/api/officer/reports/${encodeURIComponent(clearBtn.dataset.clearReport)}/status`, {
+            method: 'POST',
+            body: JSON.stringify({ status: 'cleared' }),
+          });
+          toast('Hazard marked cleared. Active teams updated.');
+          await loadOfficerReports();
+        } catch (err) {
+          toast(err.message);
+        }
+      }, 'Clearing…');
       return;
     }
     const button = event.target.closest('.officer-report-item');
@@ -663,6 +705,8 @@ function teamFields(role) {
 }
 
 function showTeamSetup(profile = null) {
+  if ($('#teamWelcome')) $('#teamWelcome').hidden = true;
+  if ($('#teamGuidedChat')) $('#teamGuidedChat').hidden = true;
   $('#teamSetup').hidden = false;
   $('#teamBoard').hidden = true;
   $('#resourceFields').innerHTML = teamFields(user.role);
@@ -683,6 +727,537 @@ function showTeamSetup(profile = null) {
       });
     }
   }
+}
+
+// Shared translucent charcoal-sage option picker renderer
+function renderGlassPicker(containerEl, titleEl, optionsEl, title, choices, onSelect) {
+  if (!containerEl || !titleEl || !optionsEl) return;
+  titleEl.textContent = title;
+  optionsEl.replaceChildren();
+  choices.forEach((choice) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'answer-option';
+    btn.innerHTML = `<span class="option-mark">${escapeHtml(choice.mark || '+')}</span>`
+      + `<span class="option-copy"><strong>${escapeHtml(choice.label)}</strong>`
+      + `<small>${escapeHtml(choice.detail || 'Choose this option')}</small></span>`
+      + `<span class="option-check" aria-hidden="true">✓</span>`;
+    btn.addEventListener('click', () => onSelect(choice));
+    optionsEl.append(btn);
+  });
+  containerEl.hidden = false;
+}
+
+// --- Guided Conversational Setup for Teams (Food / Rescue / Hospital) ---
+const teamGuidedState = { queue: [], current: null, data: {}, lat: 0, lon: 0, active: false };
+
+function showTeamWelcome() {
+  if (!$('#teamWelcome')) { showTeamSetup(); return; }
+  $('#teamWelcome').hidden = false;
+  if ($('#teamGuidedChat')) $('#teamGuidedChat').hidden = true;
+  $('#teamSetup').hidden = true;
+  $('#teamBoard').hidden = true;
+}
+
+function appendGuidedMessage(container, kind, text) {
+  if (!container) return;
+  const avatarText = kind === 'assistant' ? '✳' : escapeHtml((user?.displayName || 'U').slice(0, 1).toUpperCase());
+  const node = document.createElement('article');
+  node.className = `message ${kind}`;
+  node.innerHTML = `<div class="message-avatar">${avatarText}</div><div class="message-content"><div class="bubble">${escapeHtml(text)}</div><small>${kind === 'assistant' ? 'Community Support' : escapeHtml(user?.displayName || 'You')}</small></div>`;
+  container.append(node);
+  container.scrollTop = container.scrollHeight;
+}
+
+function appendTeamMessage(kind, text) {
+  appendGuidedMessage($('#teamGuidedMessages'), kind, text);
+}
+
+const officerGuidedState = { queue: [], current: null, data: {}, lat: 0, lon: 0, active: false };
+
+function updateWorkspaceModeTabs(mode) {
+  const sw = $('#workspaceModeSwitch');
+  if (!sw) return;
+  sw.hidden = false;
+  const isChat = mode === 'chat';
+  if ($('#tabModeChat')) {
+    $('#tabModeChat').classList.toggle('is-active', isChat);
+    $('#tabModeChat').setAttribute('aria-selected', String(isChat));
+  }
+  if ($('#tabModeWork')) {
+    $('#tabModeWork').classList.toggle('is-active', !isChat);
+    $('#tabModeWork').setAttribute('aria-selected', String(!isChat));
+  }
+}
+
+async function switchWorkspaceMode(mode) {
+  updateWorkspaceModeTabs(mode);
+  if (user?.role === 'local_officer') {
+    if (mode === 'chat') {
+      if ($('#officerBoard')) $('#officerBoard').hidden = true;
+      if ($('#officerGuidedChat')) $('#officerGuidedChat').hidden = false;
+      startGuidedOfficerChat();
+    } else {
+      officerGuidedState.active = false;
+      if ($('#officerGuidedChat')) $('#officerGuidedChat').hidden = true;
+      if ($('#officerBoard')) $('#officerBoard').hidden = false;
+      setTimeout(() => officerMap?.invalidateSize(), 60);
+    }
+    return;
+  }
+  if (mode === 'chat') {
+    let existing = null;
+    try {
+      const res = await api('/api/team/profile');
+      existing = res.profile || null;
+    } catch (_) {}
+    startGuidedTeamSetup(user?.role || defaultRole, existing);
+  } else {
+    teamGuidedState.active = false;
+    if ($('#teamGuidedChat')) $('#teamGuidedChat').hidden = true;
+    const res = await api('/api/team/profile').catch(() => ({ profile: null }));
+    if (res.profile) {
+      if ($('#teamWelcome')) $('#teamWelcome').hidden = true;
+      $('#teamSetup').hidden = true;
+      $('#teamBoard').hidden = false;
+      updateWorkspaceModeTabs('work');
+      await loadAssignments();
+    } else {
+      showTeamWelcome();
+    }
+  }
+}
+
+function teamGuidedQueueFor(role) {
+  const availStep = {
+    key: 'available',
+    prompt: 'Are you currently available to receive incoming assignments?',
+    title: 'Assignment availability',
+    boolean: true,
+    choices: [
+      { label: 'Available right now', value: true, mark: '✓', detail: 'Accept incoming dispatch offers' },
+      { label: 'Paused / unavailable', value: false, mark: '⏸', detail: 'Save capacity without new offers' },
+    ],
+  };
+  const locStep = {
+    key: 'location_label',
+    prompt: 'Where is your team currently based?',
+    title: 'Base location in Wayanad',
+    isLocation: true,
+    choices: [
+      { label: 'Kalpetta', value: 'Kalpetta, Wayanad', mark: 'K', detail: 'District headquarters' },
+      { label: 'Meppadi', value: 'Meppadi, Wayanad', mark: 'M', detail: 'Meppadi / Chooralmala corridor' },
+      { label: 'Sulthan Bathery', value: 'Sulthan Bathery, Wayanad', mark: 'SB', detail: 'East Wayanad hub' },
+      { label: 'Mananthavady', value: 'Mananthavady, Wayanad', mark: 'MN', detail: 'North Wayanad hub' },
+      { label: 'Other location (type landmark)', custom: true, mark: '+', detail: 'Type place or tap Use GPS' },
+    ],
+  };
+  if (role === 'food') {
+    return [
+      {
+        key: 'food_people',
+        prompt: 'How many people can your team supply food for right now?',
+        title: 'Food supply capacity',
+        numeric: true,
+        choices: [
+          { label: '50 people', value: 50, mark: '50', detail: 'Small kitchen / pack batch' },
+          { label: '100 people', value: 100, mark: '100', detail: 'Medium community kitchen' },
+          { label: '200 people', value: 200, mark: '200', detail: 'Large relief kitchen' },
+          { label: 'Other (type exact count)', custom: true, mark: '#', detail: 'Enter your exact number' },
+        ],
+      },
+      locStep,
+      availStep,
+    ];
+  }
+  if (role === 'rescue') {
+    return [
+      {
+        key: 'rescue_teams',
+        prompt: 'How many active rescue squads do you have ready?',
+        title: 'Rescue squad count',
+        numeric: true,
+        choices: [
+          { label: '1 squad', value: 1, mark: '1', detail: 'Single rapid squad' },
+          { label: '2 squads', value: 2, mark: '2', detail: 'Two concurrent squads' },
+          { label: '4 squads', value: 4, mark: '4', detail: 'Multi-zone team' },
+          { label: 'Other (type exact count)', custom: true, mark: '#', detail: 'Enter squad count' },
+        ],
+      },
+      {
+        key: 'equipment',
+        prompt: 'What primary rescue equipment does your team carry?',
+        title: 'Rescue equipment',
+        choices: [
+          { label: 'Boats', value: ['Boats'], mark: 'B', detail: 'Flood & water rescue' },
+          { label: 'Rescue Radar', value: ['Rescue Radar'], mark: 'R', detail: 'Structural / rubble search' },
+          { label: 'Boats & Rescue Radar', value: ['Boats', 'Rescue Radar'], mark: 'B+', detail: 'All-hazard gear' },
+          { label: 'Ropes & Harnesses', value: ['Ropes & Harnesses', 'Medical Kit'], mark: 'H', detail: 'Hill / stranded rescue' },
+          { label: 'Other (type equipment)', custom: true, mark: '+', detail: 'Enter custom gear' },
+        ],
+      },
+      locStep,
+      availStep,
+    ];
+  }
+  return [
+    {
+      key: 'ambulances',
+      prompt: 'How many ambulances do you have ready to dispatch?',
+      title: 'Ambulance count',
+      numeric: true,
+      choices: [
+        { label: '2 ambulances', value: 2, mark: '2', detail: 'Small standby fleet' },
+        { label: '5 ambulances', value: 5, mark: '5', detail: 'Medium hospital fleet' },
+        { label: '10 ambulances', value: 10, mark: '10', detail: 'Large emergency fleet' },
+        { label: 'Other (type exact count)', custom: true, mark: '#', detail: 'Enter exact number' },
+      ],
+    },
+    {
+      key: 'beds',
+      prompt: 'How many emergency hospital beds are currently available?',
+      title: 'Available beds',
+      numeric: true,
+      choices: [
+        { label: '20 beds', value: 20, mark: '20', detail: 'Initial emergency capacity' },
+        { label: '40 beds', value: 40, mark: '40', detail: 'Medium ward capacity' },
+        { label: '60 beds', value: 60, mark: '60', detail: 'Large emergency capacity' },
+        { label: 'Other (type exact count)', custom: true, mark: '#', detail: 'Enter exact number' },
+      ],
+    },
+    {
+      key: 'doctors',
+      prompt: 'How many doctors are currently on duty?',
+      title: 'Available doctors',
+      numeric: true,
+      choices: [
+        { label: '5 doctors', value: 5, mark: '5', detail: 'On-call unit' },
+        { label: '15 doctors', value: 15, mark: '15', detail: 'Multi-specialty team' },
+        { label: '30 doctors', value: 30, mark: '30', detail: 'Full hospital shift' },
+        { label: 'Other (type exact count)', custom: true, mark: '#', detail: 'Enter exact number' },
+      ],
+    },
+    locStep,
+    availStep,
+  ];
+}
+
+function askNextTeamGuidedStep() {
+  if (!teamGuidedState.queue.length) {
+    finishTeamGuidedSetup();
+    return;
+  }
+  const q = teamGuidedState.queue.shift();
+  teamGuidedState.current = q;
+  appendTeamMessage('assistant', q.prompt);
+  if ($('#teamGuidedLocationRow')) $('#teamGuidedLocationRow').hidden = !q.isLocation;
+  const inputEl = $('#teamGuidedInput');
+  if (inputEl) {
+    inputEl.value = '';
+    inputEl.placeholder = q.isLocation ? 'Type a Wayanad landmark or tap Use GPS…' : 'Choose above or type your answer…';
+  }
+  if (q.choices) {
+    renderGlassPicker(
+      $('#teamPicker'),
+      $('#teamPickerTitle'),
+      $('#teamPickerOptions'),
+      q.title,
+      q.choices,
+      (choice) => {
+        if (choice.custom) {
+          if ($('#teamPicker')) $('#teamPicker').hidden = true;
+          appendTeamMessage('assistant', q.isLocation ? 'Type your landmark below or tap Use my location.' : 'Type the exact number or value below.');
+          inputEl?.focus();
+          return;
+        }
+        handleTeamGuidedAnswer(choice.value !== undefined ? choice.value : choice.label, choice.label);
+      },
+    );
+  } else if ($('#teamPicker')) {
+    $('#teamPicker').hidden = true;
+  }
+}
+
+function handleTeamGuidedAnswer(rawVal, displayLabel = null) {
+  const q = teamGuidedState.current;
+  if (!q || !teamGuidedState.active) return;
+  if (q.boolean) {
+    const val = typeof rawVal === 'boolean'
+      ? rawVal
+      : !/^(no|false|off|pause|paused|busy|unavailable)/i.test(String(rawVal).trim());
+    teamGuidedState.data[q.key] = val;
+    appendTeamMessage('user', displayLabel || (val ? 'Available' : 'Paused / unavailable'));
+  } else if (q.numeric) {
+    const m = String(rawVal).match(/\d+/);
+    const num = m ? Number(m[0]) : NaN;
+    if (!Number.isFinite(num) || num < 0 || (q.key !== 'ambulances' && q.key !== 'doctors' && num < 1)) {
+      toast('Please enter a valid number.');
+      return;
+    }
+    teamGuidedState.data[q.key] = num;
+    appendTeamMessage('user', displayLabel || String(num));
+  } else if (q.key === 'equipment') {
+    const arr = Array.isArray(rawVal)
+      ? rawVal
+      : String(rawVal).split(',').map((s) => s.trim()).filter(Boolean);
+    teamGuidedState.data.equipment = arr.length ? arr : ['Other'];
+    appendTeamMessage('user', displayLabel || teamGuidedState.data.equipment.join(', '));
+  } else {
+    const txt = String(rawVal).trim();
+    if (txt.length < 2) {
+      toast('Enter a valid location name.');
+      return;
+    }
+    teamGuidedState.data[q.key] = txt;
+    appendTeamMessage('user', displayLabel || txt);
+  }
+  if ($('#teamPicker')) $('#teamPicker').hidden = true;
+  askNextTeamGuidedStep();
+}
+
+async function finishTeamGuidedSetup() {
+  teamGuidedState.active = false;
+  if ($('#teamPicker')) $('#teamPicker').hidden = true;
+  if ($('#teamGuidedLocationRow')) $('#teamGuidedLocationRow').hidden = true;
+  appendTeamMessage('assistant', 'Saving your profile and checking nearby waiting requests…');
+  await withButtonLoading($('#teamGuidedSend'), async () => {
+    try {
+    const loc = teamGuidedState.data.location_label || 'Kalpetta, Wayanad';
+    let lat = teamGuidedState.lat;
+    let lon = teamGuidedState.lon;
+    if (!lat && !lon) {
+      const geo = await api('/api/geocode', { method: 'POST', body: JSON.stringify({ location_label: loc }) });
+      lat = geo.latitude;
+      lon = geo.longitude;
+    }
+    const body = {
+      location_label: loc,
+      latitude: lat,
+      longitude: lon,
+      available: teamGuidedState.data.available !== undefined ? Boolean(teamGuidedState.data.available) : true,
+      food_people: Number(teamGuidedState.data.food_people || 0),
+      rescue_teams: Number(teamGuidedState.data.rescue_teams || 0),
+      equipment: teamGuidedState.data.equipment || [],
+      ambulances: Number(teamGuidedState.data.ambulances || 0),
+      beds: Number(teamGuidedState.data.beds || 0),
+      doctors: Number(teamGuidedState.data.doctors || 0),
+    };
+    const saved = await api('/api/team/profile', { method: 'PUT', body: JSON.stringify(body) });
+    toast(saved.retriedRequests ? `Profile saved! Matched ${saved.retriedRequests} waiting request(s).` : 'Team profile saved.');
+    if ($('#teamGuidedChat')) $('#teamGuidedChat').hidden = true;
+    $('#teamBoard').hidden = false;
+    updateWorkspaceModeTabs('work');
+    await loadAssignments();
+  } catch (err) {
+    appendTeamMessage('assistant', `Could not save yet: ${err.message}. Switching to the form so you can adjust it.`);
+    showTeamSetup();
+  }
+  }, 'Saving profile…');
+}
+
+function formatSavedTeamSummary(role, prof) {
+  if (!prof) return '';
+  const statusTxt = prof.available ? 'Available' : 'Paused';
+  if (role === 'food') return `Current saved setup: ${prof.location_label} · ${prof.food_people} people food capacity · ${statusTxt}.`;
+  if (role === 'rescue') return `Current saved setup: ${prof.location_label} · ${prof.rescue_teams} squads · ${(prof.equipment || []).join(', ') || 'general gear'} · ${statusTxt}.`;
+  return `Current saved setup: ${prof.location_label} · ${prof.ambulances} ambulances, ${prof.beds} beds, ${prof.doctors} doctors · ${statusTxt}.`;
+}
+
+function startGuidedTeamSetup(role, existingProfile = null) {
+  if (!$('#teamGuidedChat')) { showTeamSetup(); return; }
+  updateWorkspaceModeTabs('chat');
+  if ($('#teamWelcome')) $('#teamWelcome').hidden = true;
+  $('#teamSetup').hidden = true;
+  $('#teamBoard').hidden = true;
+  $('#teamGuidedChat').hidden = false;
+  if ($('#teamGuidedMessages')) $('#teamGuidedMessages').replaceChildren();
+  if (existingProfile) {
+    appendTeamMessage('assistant', formatSavedTeamSummary(role, existingProfile));
+  }
+  teamGuidedState.queue = teamGuidedQueueFor(role);
+  teamGuidedState.current = null;
+  teamGuidedState.data = {};
+  teamGuidedState.lat = 0;
+  teamGuidedState.lon = 0;
+  teamGuidedState.active = true;
+  askNextTeamGuidedStep();
+}
+
+// --- Guided Chat for Local Officer (`officer.html`) ---
+function officerGuidedQueue() {
+  return [
+    {
+      key: 'location_label',
+      prompt: 'Which place, road, or Wayanad landmark is this report for?',
+      title: 'Place or Wayanad landmark',
+      isLocation: true,
+      choices: [
+        { label: 'Kalpetta', value: 'Kalpetta, Wayanad', mark: 'K', detail: 'District headquarters' },
+        { label: 'Meppadi bridge', value: 'meppadi bridge', mark: 'M', detail: 'Meppadi / Chooralmala corridor' },
+        { label: 'Chooralmala', value: 'Chooralmala, Wayanad', mark: 'C', detail: 'Upper landslide zone' },
+        { label: 'Sulthan Bathery', value: 'Sulthan Bathery, Wayanad', mark: 'SB', detail: 'East Wayanad route' },
+        { label: 'Vythiri', value: 'Vythiri, Wayanad', mark: 'V', detail: 'NH 766 pass corridor' },
+        { label: 'Other place (type landmark)', custom: true, mark: '+', detail: 'Type place or tap Use my location' },
+      ],
+    },
+    {
+      key: 'kind',
+      prompt: 'What happened at this location?',
+      title: 'What happened?',
+      choices: [
+        { label: 'Rockfall blocking road', value: 'Rockfall blocking the road', mark: '▲', detail: 'Rocks or boulders on route' },
+        { label: 'Flood blocking road', value: 'Flooding blocking the road', mark: '~', detail: 'Waterlogging or flooded bridge' },
+        { label: 'Landslide / debris flow', value: 'Landslide blocking the route', mark: '⛰', detail: 'Mudslide or debris blocking access' },
+        { label: 'Road blocked / other problem', value: 'Road blocked due to local hazard', mark: '!', detail: 'Trees, downed lines, or road damage' },
+        { label: 'Area / road is now cleared', value: 'Hazard and road cleared', mark: '✓', detail: 'Clear matching active hazards on map', isClearance: true },
+        { label: 'Other problem (type below)', custom: true, mark: '+', detail: 'Describe what happened in your words' },
+      ],
+    },
+    {
+      key: 'severity',
+      prompt: 'What is the intensity of this area? (Sets heatmap color: green, yellow, orange, or red)',
+      title: 'Area hazard intensity (heat map)',
+      isSeverity: true,
+      choices: [
+        { label: 'Low · Green', value: 'low', mark: '🟢', detail: 'Minor hazard · green heat on map' },
+        { label: 'Medium · Yellow', value: 'medium', mark: '🟡', detail: 'Moderate / one lane blocked · yellow heat on map' },
+        { label: 'High · Orange', value: 'high', mark: '🟠', detail: 'Major blockage · orange-red heat on map' },
+        { label: 'Critical · Red', value: 'critical', mark: '🔴', detail: 'Severe / life-threatening · bright red heat on map' },
+      ],
+    },
+  ];
+}
+
+function normalizeOfficerSeverityInput(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (/^(low|green|minor|1)/.test(s) || s.includes('green')) return 'low';
+  if (/^(medium|moderate|yellow|2)/.test(s) || s.includes('yellow')) return 'medium';
+  if (/^(high|major|orange|3)/.test(s) || s.includes('orange')) return 'high';
+  if (/^(critical|severe|red|4)/.test(s) || s.includes('red')) return 'critical';
+  return null;
+}
+
+function appendOfficerMessage(kind, text) {
+  appendGuidedMessage($('#officerGuidedMessages'), kind, text);
+}
+
+function askNextOfficerGuidedStep() {
+  if (!officerGuidedState.queue.length) {
+    finishOfficerGuidedReport();
+    return;
+  }
+  const q = officerGuidedState.queue.shift();
+  if (q.isSeverity && officerGuidedState.data.isClearance) {
+    finishOfficerGuidedReport();
+    return;
+  }
+  officerGuidedState.current = q;
+  appendOfficerMessage('assistant', q.prompt);
+  if ($('#officerGuidedLocationRow')) $('#officerGuidedLocationRow').hidden = !q.isLocation;
+  const inputEl = $('#officerGuidedInput');
+  if (inputEl) {
+    inputEl.value = '';
+    inputEl.placeholder = q.isLocation
+      ? 'Type a Wayanad landmark or tap Use my location…'
+      : q.isSeverity
+        ? 'Pick Low (green), Medium (yellow), High (orange), or Critical (red)…'
+        : 'Choose above or describe what happened…';
+  }
+  if (q.choices) {
+    renderGlassPicker(
+      $('#officerPicker'),
+      $('#officerPickerTitle'),
+      $('#officerPickerOptions'),
+      q.title,
+      q.choices,
+      (choice) => {
+        if (choice.custom) {
+          if ($('#officerPicker')) $('#officerPicker').hidden = true;
+          appendOfficerMessage('assistant', q.isLocation ? 'Type the place/landmark below or tap Use my location.' : 'Type what happened below.');
+          inputEl?.focus();
+          return;
+        }
+        handleOfficerGuidedAnswer(choice.value ?? choice.label, choice.label, Boolean(choice.isClearance));
+      },
+    );
+  } else if ($('#officerPicker')) {
+    $('#officerPicker').hidden = true;
+  }
+}
+
+function handleOfficerGuidedAnswer(rawVal, displayLabel = null, isClearance = false) {
+  const q = officerGuidedState.current;
+  if (!q || !officerGuidedState.active) return;
+  const txt = String(rawVal || '').trim();
+  if (q.isSeverity) {
+    const sev = normalizeOfficerSeverityInput(txt);
+    if (!sev) {
+      toast('Choose Low (green), Medium (yellow), High (orange), or Critical (red).');
+      return;
+    }
+    officerGuidedState.data.severity = sev;
+    appendOfficerMessage('user', displayLabel || sev);
+  } else {
+    if (txt.length < 2) {
+      toast('Enter a bit more detail.');
+      return;
+    }
+    officerGuidedState.data[q.key] = txt;
+    if (q.key === 'kind' && (isClearance || /\b(cleared|road clear|reopened|hazard cleared)\b/i.test(txt))) {
+      officerGuidedState.data.isClearance = true;
+    }
+    appendOfficerMessage('user', displayLabel || txt);
+  }
+  if ($('#officerPicker')) $('#officerPicker').hidden = true;
+  askNextOfficerGuidedStep();
+}
+
+async function finishOfficerGuidedReport() {
+  officerGuidedState.active = false;
+  if ($('#officerPicker')) $('#officerPicker').hidden = true;
+  if ($('#officerGuidedLocationRow')) $('#officerGuidedLocationRow').hidden = true;
+  const loc = officerGuidedState.data.location_label || 'Wayanad';
+  const kindTxt = officerGuidedState.data.kind || 'Field observation';
+  const sev = officerGuidedState.data.severity || 'medium';
+  const message = `${kindTxt} at ${loc}`;
+  appendOfficerMessage('assistant', 'Adding to the Report map and heat layer…');
+  await withButtonLoading($('#officerGuidedSend'), async () => {
+    try {
+      const body = { message, location_label: loc };
+      if (!officerGuidedState.data.isClearance) body.severity = sev;
+      if (officerGuidedState.lat && officerGuidedState.lon) {
+        body.latitude = officerGuidedState.lat;
+        body.longitude = officerGuidedState.lon;
+      }
+      const res = await api('/api/officer/reports', { method: 'POST', body: JSON.stringify(body) });
+      const rep = res.report || res;
+      await loadOfficerReports();
+      const reply = rep.isClearance
+        ? `✓ Cleared ${rep.clearedCount || 0} active hazard(s) near ${rep.locationLabel || loc}. Showing Report map.`
+        : `✓ Pinned ${formatHazardType(rep.hazardType)} (${rep.severity || sev}) near ${rep.locationLabel || loc} on the Report map & heatmap.`;
+      appendOfficerMessage('assistant', reply);
+      toast(rep.isClearance ? 'Hazard cleared on map.' : `Added ${rep.severity || sev} hazard pin & heatmap.`);
+      await switchWorkspaceMode('work');
+      if (officerMap && rep.latitude && rep.longitude) {
+        setTimeout(() => officerMap?.setView([Number(rep.latitude), Number(rep.longitude)], 13), 80);
+      }
+    } catch (err) {
+      appendOfficerMessage('assistant', `Could not submit update: ${err.message}`);
+      toast(err.message);
+    }
+  }, 'Submitting report…');
+}
+
+function startGuidedOfficerChat() {
+  if (!$('#officerGuidedChat')) return;
+  if ($('#officerGuidedMessages')) $('#officerGuidedMessages').replaceChildren();
+  officerGuidedState.queue = officerGuidedQueue();
+  officerGuidedState.current = null;
+  officerGuidedState.data = {};
+  officerGuidedState.lat = 0;
+  officerGuidedState.lon = 0;
+  officerGuidedState.active = true;
+  askNextOfficerGuidedStep();
 }
 
 function formatHazardType(type) {
@@ -727,7 +1302,7 @@ async function loadAssignments() {
     api('/api/team/assignments'),
     api('/api/team/profile'),
   ]);
-  const { assignments } = assignmentData;
+  const assignments = (assignmentData.assignments || []).filter((item) => item.assignment_status === 'offered' || item.assignment_status === 'accepted');
   const { profile } = profileData;
   const container = $('#assignments');
 
@@ -822,7 +1397,7 @@ async function loadAssignments() {
 }
 
 if ($('#teamLocationButton')) {
-  $('#teamLocationButton').addEventListener('click', async () => {
+  $('#teamLocationButton').addEventListener('click', () => withButtonLoading($('#teamLocationButton'), async () => {
     try {
       const coords = await locate();
       teamCoordinates = coords;
@@ -835,6 +1410,95 @@ if ($('#teamLocationButton')) {
     } catch (error) {
       toast(error.message);
     }
+  }, 'Getting location…'));
+}
+
+if ($('#tabModeChat')) {
+  $('#tabModeChat').addEventListener('click', () => { switchWorkspaceMode('chat').catch((err) => toast(err.message)); });
+}
+if ($('#tabModeWork')) {
+  $('#tabModeWork').addEventListener('click', () => { switchWorkspaceMode('work').catch((err) => toast(err.message)); });
+}
+if ($('#workspaceModeSwitch')) {
+  $('#workspaceModeSwitch').addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const nextMode = event.target.dataset.mode === 'chat' ? 'work' : 'chat';
+    switchWorkspaceMode(nextMode).catch((err) => toast(err.message));
+    (nextMode === 'chat' ? $('#tabModeChat') : $('#tabModeWork'))?.focus();
+  });
+}
+if ($('#officerSwitchToWorkBtn')) {
+  $('#officerSwitchToWorkBtn').addEventListener('click', () => { switchWorkspaceMode('work').catch(() => {}); });
+}
+if ($('#officerGuidedGpsBtn')) {
+  $('#officerGuidedGpsBtn').addEventListener('click', () => withButtonLoading($('#officerGuidedGpsBtn'), async () => {
+    try {
+      const coords = await locate();
+      officerGuidedState.lat = coords.latitude;
+      officerGuidedState.lon = coords.longitude;
+      handleOfficerGuidedAnswer(placeLabel(coords), `GPS (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)})`);
+    } catch (error) {
+      toast(error.message);
+    }
+  }, 'Getting location…'));
+}
+if ($('#officerGuidedForm')) {
+  $('#officerGuidedForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const val = ($('#officerGuidedInput')?.value || '').trim();
+    if (!val) return;
+    $('#officerGuidedInput').value = '';
+    handleOfficerGuidedAnswer(val);
+  });
+}
+if ($('#officerGuidedInput')) {
+  $('#officerGuidedInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $('#officerGuidedForm')?.requestSubmit();
+    }
+  });
+}
+if ($('#teamStartButton')) {
+  $('#teamStartButton').addEventListener('click', () => startGuidedTeamSetup(user?.role || defaultRole));
+}
+if ($('#teamUseFormButton')) {
+  $('#teamUseFormButton').addEventListener('click', () => showTeamSetup());
+}
+if ($('#teamSwitchToFormBtn')) {
+  $('#teamSwitchToFormBtn').addEventListener('click', () => {
+    updateWorkspaceModeTabs('work');
+    api('/api/team/profile').then((res) => showTeamSetup(res.profile || null)).catch(() => showTeamSetup());
+  });
+}
+if ($('#teamGuidedGpsBtn')) {
+  $('#teamGuidedGpsBtn').addEventListener('click', () => withButtonLoading($('#teamGuidedGpsBtn'), async () => {
+    try {
+      const coords = await locate();
+      teamGuidedState.lat = coords.latitude;
+      teamGuidedState.lon = coords.longitude;
+      handleTeamGuidedAnswer(placeLabel(coords), `GPS (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)})`);
+    } catch (error) {
+      toast(error.message);
+    }
+  }, 'Getting location…'));
+}
+if ($('#teamGuidedForm')) {
+  $('#teamGuidedForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const val = ($('#teamGuidedInput')?.value || '').trim();
+    if (!val) return;
+    $('#teamGuidedInput').value = '';
+    handleTeamGuidedAnswer(val);
+  });
+}
+if ($('#teamGuidedInput')) {
+  $('#teamGuidedInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $('#teamGuidedForm')?.requestSubmit();
+    }
   });
 }
 
@@ -846,42 +1510,58 @@ if ($('#teamForm')) {
       return;
     }
     const form = event.currentTarget;
-    const f = new FormData(form);
-    const lat = Number(form.elements.latitude.value);
-    const lon = Number(form.elements.longitude.value);
-    if (!form.elements.latitude.value || !form.elements.longitude.value) {
-      toast('Use your location to enable nearest-team dispatch.');
-      return;
-    }
-    const body = {
-      location_label: f.get('location_label'),
-      latitude: lat,
-      longitude: lon,
-      available: f.has('available'),
-      food_people: Number(f.get('food_people') || 0),
-      rescue_teams: Number(f.get('rescue_teams') || 0),
-      equipment: f.getAll('equipment'),
-      ambulances: Number(f.get('ambulances') || 0),
-      beds: Number(f.get('beds') || 0),
-      doctors: Number(f.get('doctors') || 0),
-    };
-    try {
-      await api('/api/team/profile', { method: 'PUT', body: JSON.stringify(body) });
-      toast('Team profile saved. Live offers are enabled.');
-      $('#teamSetup').hidden = true;
-      $('#teamBoard').hidden = false;
-      await loadAssignments();
-    } catch (error) {
-      toast(error.message);
-    }
+    const submitBtn = form.querySelector('button[type="submit"]');
+    await withButtonLoading(submitBtn, async () => {
+      const f = new FormData(form);
+      const locLabel = String(f.get('location_label') || '').trim();
+      let lat = Number(form.elements.latitude.value);
+      let lon = Number(form.elements.longitude.value);
+      if (!form.elements.latitude.value || !form.elements.longitude.value) {
+        if (locLabel.length >= 2) {
+          try {
+            const geo = await api('/api/geocode', { method: 'POST', body: JSON.stringify({ location_label: locLabel }) });
+            lat = geo.latitude;
+            lon = geo.longitude;
+            form.elements.latitude.value = lat;
+            form.elements.longitude.value = lon;
+          } catch (_) {}
+        }
+      }
+      if (!form.elements.latitude.value || !form.elements.longitude.value) {
+        toast('Use your location or enter a Wayanad landmark.');
+        return;
+      }
+      const body = {
+        location_label: f.get('location_label'),
+        latitude: lat,
+        longitude: lon,
+        available: f.has('available'),
+        food_people: Number(f.get('food_people') || 0),
+        rescue_teams: Number(f.get('rescue_teams') || 0),
+        equipment: f.getAll('equipment'),
+        ambulances: Number(f.get('ambulances') || 0),
+        beds: Number(f.get('beds') || 0),
+        doctors: Number(f.get('doctors') || 0),
+      };
+      try {
+        await api('/api/team/profile', { method: 'PUT', body: JSON.stringify(body) });
+        toast('Team profile saved. Live offers are enabled.');
+        $('#teamSetup').hidden = true;
+        $('#teamBoard').hidden = false;
+        updateWorkspaceModeTabs('work');
+        await loadAssignments();
+      } catch (error) {
+        toast(error.message);
+      }
+    }, 'Saving profile…');
   });
 }
 
 if ($('#editProfile')) {
-  $('#editProfile').addEventListener('click', async () => {
+  $('#editProfile').addEventListener('click', () => withButtonLoading($('#editProfile'), async () => {
     const { profile } = await api('/api/team/profile');
     showTeamSetup(profile);
-  });
+  }, 'Loading profile…'));
 }
 
 if ($('#assignments')) {
@@ -889,31 +1569,35 @@ if ($('#assignments')) {
     const action = event.target.closest('[data-action]');
     const complete = event.target.closest('[data-complete]');
     const completeCleared = event.target.closest('[data-complete-cleared]');
-    if (!action && !complete && !completeCleared) return;
-    try {
-      if (action) {
-        await api(`/api/assignments/${encodeURIComponent(action.dataset.id)}/respond`, {
-          method: 'POST',
-          body: JSON.stringify({ response: action.dataset.action }),
-        });
+    const activeBtn = action || complete || completeCleared;
+    if (!activeBtn) return;
+    await withButtonLoading(activeBtn, async () => {
+      try {
+        if (action) {
+          await api(`/api/assignments/${encodeURIComponent(action.dataset.id)}/respond`, {
+            method: 'POST',
+            body: JSON.stringify({ response: action.dataset.action }),
+          });
+        }
+        if (complete) {
+          await api(`/api/assignments/${encodeURIComponent(complete.dataset.complete)}/complete`, {
+            method: 'POST',
+            body: '{}',
+          });
+          toast('Task completed.');
+        }
+        if (completeCleared) {
+          await api(`/api/assignments/${encodeURIComponent(completeCleared.dataset.completeCleared)}/complete`, {
+            method: 'POST',
+            body: JSON.stringify({ road_cleared: true }),
+          });
+          toast('Task completed and nearby road hazards marked cleared.');
+        }
+        await loadAssignments();
+      } catch (error) {
+        toast(error.message);
       }
-      if (complete) {
-        await api(`/api/assignments/${encodeURIComponent(complete.dataset.complete)}/complete`, {
-          method: 'POST',
-          body: '{}',
-        });
-      }
-      if (completeCleared) {
-        await api(`/api/assignments/${encodeURIComponent(completeCleared.dataset.completeCleared)}/complete`, {
-          method: 'POST',
-          body: JSON.stringify({ road_cleared: true }),
-        });
-        toast('Task completed and nearby road hazards marked cleared.');
-      }
-      await loadAssignments();
-    } catch (error) {
-      toast(error.message);
-    }
+    }, 'Updating task…');
   });
 }
 
@@ -992,17 +1676,160 @@ function friendlyStatus(status) {
 }
 
 let pendingClarifyRequest = null;
+const peopleGuidedState = { active: false, step: 0, help: null, location: null };
+
+function hidePeoplePicker() {
+  if ($('#picker')) $('#picker').hidden = true;
+  peopleGuidedState.active = false;
+}
+
+function submitPeopleGuidedChoice(textMessage, locationOverride = null) {
+  const msgInput = $('#requestMessage');
+  const locInput = $('#requestLocation');
+  if (locationOverride && locInput) {
+    locInput.value = locationOverride;
+    $('#requestLat').value = '';
+    $('#requestLon').value = '';
+  }
+  if (msgInput) msgInput.value = textMessage;
+  hidePeoplePicker();
+  $('#requestForm')?.requestSubmit();
+}
+
+function showClarifyPicker(req) {
+  const picker = $('#picker');
+  if (!picker || !req) return;
+  const isNeedHuman = req.status === 'needs_human';
+  if (isNeedHuman) {
+    renderGlassPicker(
+      picker,
+      $('#pickerTitle'),
+      $('#pickerOptions'),
+      'Clarify help type',
+      [
+        { label: 'Food supply', mark: 'F', detail: 'Food, water, or rations' },
+        { label: 'Rescue support', mark: 'R', detail: 'Evacuation or trapped rescue' },
+        { label: 'Hospital / Medical', mark: 'H', detail: 'Ambulance, beds, or doctors' },
+        { label: 'Type custom details', custom: true, mark: '+', detail: 'Describe in the chat bar below' },
+      ],
+      (choice) => {
+        if (choice.custom) { hidePeoplePicker(); $('#requestMessage')?.focus(); return; }
+        submitPeopleGuidedChoice(choice.label);
+      },
+    );
+  } else {
+    renderGlassPicker(
+      picker,
+      $('#pickerTitle'),
+      $('#pickerOptions'),
+      'How many people need help?',
+      [
+        { label: '5 people', mark: '5', detail: 'Small family / group' },
+        { label: '15 people', mark: '15', detail: 'Medium group' },
+        { label: '30 people', mark: '30', detail: 'Large group' },
+        { label: '50 people', mark: '50', detail: 'Camp / community batch' },
+        { label: 'Other (type exact number)', custom: true, mark: '#', detail: 'Enter exact count below' },
+      ],
+      (choice) => {
+        if (choice.custom) { hidePeoplePicker(); $('#requestMessage')?.focus(); return; }
+        submitPeopleGuidedChoice(choice.label);
+      },
+    );
+  }
+}
+
+function startPeopleGuidedStep(step) {
+  const picker = $('#picker');
+  if (!picker) return;
+  peopleGuidedState.active = true;
+  peopleGuidedState.step = step;
+
+  if (step === 1) {
+    renderGlassPicker(
+      picker,
+      $('#pickerTitle'),
+      $('#pickerOptions'),
+      'Choose support',
+      [
+        { label: 'Rescue', mark: 'R', detail: 'Flood, landslide, or stranded rescue' },
+        { label: 'Hospital', mark: 'H', detail: 'Medical emergency, beds, or ambulance' },
+        { label: 'Food supply', mark: 'F', detail: 'Meals, rations, and drinking water' },
+        { label: 'Other (type freely)', custom: true, mark: '+', detail: 'Write your own message below' },
+      ],
+      (choice) => {
+        if (choice.custom) { hidePeoplePicker(); $('#requestMessage')?.focus(); return; }
+        peopleGuidedState.help = choice.label;
+        startPeopleGuidedStep(2);
+      },
+    );
+  } else if (step === 2) {
+    renderGlassPicker(
+      picker,
+      $('#pickerTitle'),
+      $('#pickerOptions'),
+      'Choose area in Wayanad',
+      [
+        { label: 'Meppadi bridge', mark: 'M', detail: 'Meppadi / Chooralmala corridor' },
+        { label: 'Chooralmala', mark: 'C', detail: 'Chooralmala / Mundakkai' },
+        { label: 'Kalpetta', mark: 'K', detail: 'Kalpetta town area' },
+        { label: 'Sulthan Bathery', mark: 'SB', detail: 'East Wayanad' },
+        { label: 'Other location (type below)', custom: true, mark: '+', detail: 'Type landmark or tap GPS' },
+      ],
+      (choice) => {
+        if (choice.custom) {
+          hidePeoplePicker();
+          $('#requestLocation')?.focus();
+          toast('Type your landmark or tap Use my location.');
+          return;
+        }
+        peopleGuidedState.location = choice.label;
+        if ($('#requestLocation')) $('#requestLocation').value = choice.label;
+        startPeopleGuidedStep(3);
+      },
+    );
+  } else if (step === 3) {
+    const helpType = peopleGuidedState.help || 'Support';
+    renderGlassPicker(
+      picker,
+      $('#pickerTitle'),
+      $('#pickerOptions'),
+      `People needing ${helpType.toLowerCase()}`,
+      [
+        { label: '5 people', count: 5, mark: '5', detail: 'Small group / family' },
+        { label: '15 people', count: 15, mark: '15', detail: 'Medium group' },
+        { label: '30 people', count: 30, mark: '30', detail: 'Large group' },
+        { label: '50 people', count: 50, mark: '50', detail: 'Community shelter / camp' },
+        { label: 'Other (type exact count)', custom: true, mark: '#', detail: 'Enter exact number below' },
+      ],
+      (choice) => {
+        if (choice.custom) {
+          hidePeoplePicker();
+          if ($('#requestMessage')) {
+            $('#requestMessage').value = `${helpType} needed for `;
+            $('#requestMessage').focus();
+          }
+          return;
+        }
+        const loc = peopleGuidedState.location || $('#requestLocation')?.value.trim() || 'Wayanad';
+        submitPeopleGuidedChoice(`${helpType} needed for ${choice.count} people`, loc);
+      },
+    );
+  }
+}
 
 function setClarifyContext(req) {
   pendingClarifyRequest = req && (req.status === 'needs_count' || req.status === 'needs_human') ? req : null;
   const textarea = $('#requestMessage');
   const locInput = $('#requestLocation');
+  const cancelBtn = $('#cancelClarifyButton');
+  if (cancelBtn) cancelBtn.hidden = !pendingClarifyRequest;
   if (!textarea) return;
   if (pendingClarifyRequest) {
     textarea.placeholder = pendingClarifyRequest.clarification_question || 'Reply to clarify your request (e.g., "rescue for 12 people")…';
     if (locInput && !locInput.value.trim() && pendingClarifyRequest.location_label) {
       locInput.value = pendingClarifyRequest.location_label;
     }
+    showClarifyPicker(pendingClarifyRequest);
   } else {
     textarea.placeholder = 'Describe what help is needed…';
   }
@@ -1016,6 +1843,7 @@ async function loadRequests() {
   if (data.requests.length) {
     const newest = data.requests[0];
     setClarifyContext(newest);
+    if (!pendingClarifyRequest && !peopleGuidedState.active) hidePeoplePicker();
     for (const item of [...data.requests].reverse()) {
       const timeLabel = parseServerDate(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       addUser(item.raw_message, timeLabel, item.requester_name || user?.displayName);
@@ -1030,14 +1858,15 @@ async function loadRequests() {
     }
   } else {
     setClarifyContext(null);
-    addAssistant('Tell us what support is needed. We’ll identify the request type and notify the closest available team.');
+    addAssistant('Tell us what support is needed, or choose an option below. We’ll identify the request type and dispatch the closest available team.');
+    startPeopleGuidedStep(1);
   }
 }
 
 function renderPeopleUnauthenticated() {
   if ($('#accessDenied')) $('#accessDenied').hidden = true;
   if ($('#workspace')) $('#workspace').hidden = false;
-  if ($('#chatLayout')) $('#chatLayout').hidden = false;
+  switchPeopleMode('chat');
   if ($('#signinButton')) $('#signinButton').hidden = false;
   if ($('#logoutButton')) $('#logoutButton').hidden = true;
   if ($('#notificationButton')) $('#notificationButton').hidden = true;
@@ -1054,8 +1883,9 @@ function renderPeopleUnauthenticated() {
   const messages = $('#messages');
   if (messages) {
     messages.replaceChildren();
-    addAssistant('Tell us what support is needed. You can send right away as a guest, or sign in to view your saved request history.');
+    addAssistant('Tell us what support is needed, or choose an option below. You can send right away as a guest, or sign in to view your saved request history.');
   }
+  startPeopleGuidedStep(1);
 }
 
 async function ensurePeopleSession() {
@@ -1094,9 +1924,8 @@ if ($('#composerSignInButton')) {
   $('#composerSignInButton').addEventListener('click', redirectToPeopleLogin);
 }
 if ($('#requestLocationButton')) {
-  $('#requestLocationButton').addEventListener('click', async () => {
+  $('#requestLocationButton').addEventListener('click', () => withButtonLoading($('#requestLocationButton'), async () => {
     const button = $('#requestLocationButton');
-    button.disabled = true;
     try {
       const coords = await locate();
       $('#requestLat').value = coords.latitude;
@@ -1106,10 +1935,8 @@ if ($('#requestLocationButton')) {
       button.classList.add('located');
     } catch (error) {
       toast(error.message);
-    } finally {
-      button.disabled = false;
     }
-  });
+  }, 'Getting location…'));
 }
 if ($('#requestLocation')) {
   $('#requestLocation').addEventListener('input', () => {
@@ -1118,6 +1945,51 @@ if ($('#requestLocation')) {
     $('#requestLocationStatus').textContent = 'Use location access to dispatch nearby';
   });
 }
+if ($('#pickerDismiss')) {
+  $('#pickerDismiss').addEventListener('click', hidePeoplePicker);
+}
+if ($('#startGuidedPeopleBtn')) {
+  $('#startGuidedPeopleBtn').addEventListener('click', () => {
+    setClarifyContext(null);
+    startPeopleGuidedStep(1);
+  });
+}
+if ($('#cancelClarifyButton')) {
+  $('#cancelClarifyButton').addEventListener('click', () => {
+    setClarifyContext(null);
+    hidePeoplePicker();
+    toast('Clarification skipped — type or pick a new help request.');
+  });
+}
+if ($('#copyPeopleChatBtn')) {
+  $('#copyPeopleChatBtn').addEventListener('click', async () => {
+    const bubbles = [...document.querySelectorAll('#messages .message')].map((row) => {
+      const who = row.classList.contains('user') ? 'You' : 'Community Support';
+      return `${who}: ${row.querySelector('.bubble')?.textContent || ''}`;
+    }).join('\n\n');
+    if (!bubbles) { toast('Nothing to copy yet.'); return; }
+    try {
+      await navigator.clipboard.writeText(bubbles);
+      toast('Conversation copied.');
+    } catch (_) {
+      toast('Clipboard access is unavailable here.');
+    }
+  });
+}
+if ($('#requestMessage')) {
+  const msgArea = $('#requestMessage');
+  msgArea.addEventListener('input', () => {
+    msgArea.style.height = 'auto';
+    msgArea.style.height = `${Math.min(msgArea.scrollHeight, 130)}px`;
+  });
+  msgArea.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      if (msgArea.value.trim()) $('#requestForm')?.requestSubmit();
+    }
+  });
+}
+
 if ($('#requestForm')) {
   $('#requestForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1136,32 +2008,31 @@ if ($('#requestForm')) {
     }
 
     const sendBtn = $('#sendMessageButton');
-    if (sendBtn) sendBtn.disabled = true;
-    try {
-      await ensurePeopleSession();
-      const result = pendingClarifyRequest
-        ? await api(`/api/requests/${encodeURIComponent(pendingClarifyRequest.id)}/clarify`, {
-          method: 'POST',
-          body: JSON.stringify({ message }),
-        })
-        : await api('/api/requests', {
-          method: 'POST',
-          body: JSON.stringify({ message, location_label: location, latitude, longitude }),
-        });
-      $('#requestMessage').value = '';
-      addUser(message, 'Just now', result.requester?.displayName || user.displayName);
-      const replyText = result.clarificationQuestion && (result.status === 'needs_count' || result.status === 'needs_human')
-        ? result.clarificationQuestion
-        : `${friendlyStatus(result.status)}${result.category ? ` Request type: ${result.category}.` : ''}`;
-      addAssistant(replyText);
-      await loadRequests();
-    } catch (error) {
-      if (error.status !== 401) {
-        addAssistant(`I couldn't submit that request: ${error.message}`);
+    await withButtonLoading(sendBtn, async () => {
+      try {
+        await ensurePeopleSession();
+        const result = pendingClarifyRequest
+          ? await api(`/api/requests/${encodeURIComponent(pendingClarifyRequest.id)}/clarify`, {
+            method: 'POST',
+            body: JSON.stringify({ message }),
+          })
+          : await api('/api/requests', {
+            method: 'POST',
+            body: JSON.stringify({ message, location_label: location, latitude, longitude }),
+          });
+        $('#requestMessage').value = '';
+        addUser(message, 'Just now', result.requester?.displayName || user.displayName);
+        const replyText = result.clarificationQuestion && (result.status === 'needs_count' || result.status === 'needs_human')
+          ? result.clarificationQuestion
+          : `${friendlyStatus(result.status)}${result.category ? ` Request type: ${result.category}.` : ''}`;
+        addAssistant(replyText);
+        await loadRequests();
+      } catch (error) {
+        if (error.status !== 401) {
+          addAssistant(`I couldn't submit that request: ${error.message}`);
+        }
       }
-    } finally {
-      if (sendBtn) sendBtn.disabled = false;
-    }
+    }, 'Sending request…');
   });
 }
 
@@ -1203,8 +2074,7 @@ if ($('#micButton')) {
         isRecording = false;
         micBtn.classList.remove('listening');
         micBtn.classList.add('processing');
-        micBtn.disabled = true;
-        micBtn.setAttribute('aria-label', 'Transcribing…');
+        setButtonLoading(micBtn, true, 'Transcribing voice…');
 
         stream.getTracks().forEach((track) => track.stop());
 
@@ -1214,8 +2084,7 @@ if ($('#micButton')) {
 
         const resetMic = () => {
           micBtn.classList.remove('processing');
-          micBtn.disabled = false;
-          micBtn.setAttribute('aria-label', 'Voice input');
+          setButtonLoading(micBtn, false);
         };
 
         reader.onerror = () => {
@@ -1267,8 +2136,49 @@ if ($('#micButton')) {
   });
 }
 
-// --- Voice Call Bot (phone-call style conversation) ---
-if ($('#callButton') && $('#callOverlay')) {
+// --- People Chat | Call Mode Switcher & Voice Call Bot ---
+let stopPeopleCallIfActive = null;
+
+function updatePeopleModeTabs(mode) {
+  const isCall = mode === 'call';
+  if ($('#tabPeopleChat')) {
+    $('#tabPeopleChat').classList.toggle('is-active', !isCall);
+    $('#tabPeopleChat').setAttribute('aria-selected', String(!isCall));
+  }
+  if ($('#tabPeopleCall')) {
+    $('#tabPeopleCall').classList.toggle('is-active', isCall);
+    $('#tabPeopleCall').setAttribute('aria-selected', String(isCall));
+  }
+  if ($('#chatLayout')) $('#chatLayout').hidden = isCall;
+  if ($('#callOverlay')) $('#callOverlay').hidden = !isCall;
+  if ($('#startGuidedPeopleBtn')) $('#startGuidedPeopleBtn').hidden = isCall;
+  if ($('#copyPeopleChatBtn')) $('#copyPeopleChatBtn').hidden = isCall;
+}
+
+function switchPeopleMode(mode) {
+  if (mode !== 'call' && typeof stopPeopleCallIfActive === 'function') {
+    stopPeopleCallIfActive();
+  }
+  updatePeopleModeTabs(mode);
+}
+
+if ($('#tabPeopleChat')) {
+  $('#tabPeopleChat').addEventListener('click', () => switchPeopleMode('chat'));
+}
+if ($('#tabPeopleCall')) {
+  $('#tabPeopleCall').addEventListener('click', () => switchPeopleMode('call'));
+}
+if ($('#peopleModeSwitch')) {
+  $('#peopleModeSwitch').addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const nextMode = event.target.dataset.mode === 'chat' ? 'call' : 'chat';
+    switchPeopleMode(nextMode);
+    (nextMode === 'chat' ? $('#tabPeopleChat') : $('#tabPeopleCall'))?.focus();
+  });
+}
+
+if ($('#callOverlay')) {
   let callActive = false;
   let callHistory = [];
   let callTimerInterval = null;
@@ -1280,17 +2190,277 @@ if ($('#callButton') && $('#callOverlay')) {
   let callLang = 'en-IN';
   let callExtracted = { category: null, location: null, people_count: null, urgency: 'normal' };
 
+  const waveCard = $('#callWaveCard');
+  const waveCanvas = $('#callWaveCanvas');
+  const recLabelEl = $('#callRecLabel');
+  const recTimerEl = $('#callRecordTimer');
+  const WAVE_POINT_COUNT = 36;
+  let waveRafId = null;
+  let recordTimerInterval = null;
+  let smoothedPoints = new Array(WAVE_POINT_COUNT).fill(0);
+  let smoothedVoiceRatio = 0;
+
+  function formatDuration(totalSeconds) {
+    const safe = Math.max(0, Math.floor(totalSeconds || 0));
+    const m = String(Math.floor(safe / 60)).padStart(2, '0');
+    const s = String(safe % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function drawVoiceLine(points, voiceRatio, isListening) {
+    if (!waveCanvas) return;
+    const ctx = waveCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const cssWidth = waveCanvas.clientWidth || 340;
+    const cssHeight = waveCanvas.clientHeight || 46;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(cssWidth * dpr);
+    const targetH = Math.round(cssHeight * dpr);
+    if (waveCanvas.width !== targetW || waveCanvas.height !== targetH) {
+      waveCanvas.width = targetW;
+      waveCanvas.height = targetH;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+    const padX = 4;
+    const drawW = Math.max(20, cssWidth - padX * 2);
+    const baseY = cssHeight - 8;
+    const maxLift = Math.max(10, baseY - 6);
+
+    // Always anchor with a simple lower baseline line
+    ctx.beginPath();
+    ctx.moveTo(padX, baseY);
+    ctx.lineTo(cssWidth - padX, baseY);
+    ctx.strokeStyle = isListening ? 'rgba(168,200,168,0.42)' : 'rgba(154,176,154,0.34)';
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // When silent / idle, keep the interface as a clean simple flat line
+    if (!isListening || voiceRatio <= 0.015) {
+      ctx.beginPath();
+      ctx.moveTo(padX, baseY);
+      ctx.lineTo(cssWidth - padX, baseY);
+      ctx.strokeStyle = isListening ? 'rgba(182,216,184,0.7)' : 'rgba(154,176,154,0.52)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      return;
+    }
+
+    const n = points.length;
+    const coords = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      const envelope = Math.sin(t * Math.PI);
+      const amp = Math.max(0, Math.min(1, points[i])) * envelope;
+      coords[i] = {
+        x: padX + t * drawW,
+        y: baseY - amp * maxLift,
+      };
+    }
+
+    // Soft sage fill beneath the raised voice curve down to the lower baseline
+    ctx.beginPath();
+    ctx.moveTo(coords[0].x, baseY);
+    ctx.lineTo(coords[0].x, coords[0].y);
+    for (let i = 0; i < n - 1; i++) {
+      const midX = (coords[i].x + coords[i + 1].x) * 0.5;
+      const midY = (coords[i].y + coords[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(coords[i].x, coords[i].y, midX, midY);
+    }
+    ctx.lineTo(coords[n - 1].x, coords[n - 1].y);
+    ctx.lineTo(coords[n - 1].x, baseY);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, baseY - maxLift, 0, baseY);
+    grad.addColorStop(0, 'rgba(124,224,143,0.32)');
+    grad.addColorStop(1, 'rgba(124,224,143,0.02)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Crisp upward voice curve line
+    ctx.beginPath();
+    ctx.moveTo(coords[0].x, coords[0].y);
+    for (let i = 0; i < n - 1; i++) {
+      const midX = (coords[i].x + coords[i + 1].x) * 0.5;
+      const midY = (coords[i].y + coords[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(coords[i].x, coords[i].y, midX, midY);
+    }
+    ctx.lineTo(coords[n - 1].x, coords[n - 1].y);
+    ctx.strokeStyle = '#9be4a9';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  function setVoiceCardState({ listening = false, hasVoice = false, label = 'Mic ready', elapsedSec = null } = {}) {
+    if (waveCard) {
+      waveCard.classList.toggle('is-listening', listening);
+      waveCard.classList.toggle('has-voice', listening && hasVoice);
+      waveCard.disabled = !listening;
+      if (listening) {
+        waveCard.title = 'Tap to finish speaking';
+      } else {
+        waveCard.removeAttribute('title');
+      }
+    }
+    if (recLabelEl) recLabelEl.textContent = label;
+    if (elapsedSec !== null && recTimerEl) {
+      recTimerEl.textContent = formatDuration(elapsedSec);
+    }
+  }
+
+  function stopWaveMonitor(nextLabel = 'Processing…', resetTimer = false) {
+    if (waveRafId !== null) {
+      cancelAnimationFrame(waveRafId);
+      waveRafId = null;
+    }
+    if (recordTimerInterval !== null) {
+      clearInterval(recordTimerInterval);
+      recordTimerInterval = null;
+    }
+    smoothedPoints.fill(0);
+    smoothedVoiceRatio = 0;
+    setVoiceCardState({
+      listening: false,
+      hasVoice: false,
+      label: nextLabel,
+      elapsedSec: resetTimer ? 0 : null,
+    });
+    drawVoiceLine(smoothedPoints, 0, false);
+  }
+
+  function startWaveMonitor(analyser, recordStart) {
+    stopWaveMonitor('Listening — quiet', true);
+    setVoiceCardState({ listening: true, hasVoice: false, label: 'Listening — quiet', elapsedSec: 0 });
+
+    recordTimerInterval = setInterval(() => {
+      if (recTimerEl) {
+        recTimerEl.textContent = formatDuration((Date.now() - recordStart) / 1000);
+      }
+    }, 200);
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const timeData = analyser ? new Uint8Array(analyser.fftSize) : null;
+    const freqData = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+
+    const tick = () => {
+      if (!callRecorder || callRecorder.state !== 'recording') return;
+
+      let rms = 0;
+      if (analyser && timeData && freqData) {
+        analyser.getByteTimeDomainData(timeData);
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const v = (timeData[i] - 128) / 128;
+          sumSq += v * v;
+        }
+        rms = Math.sqrt(sumSq / timeData.length);
+        analyser.getByteFrequencyData(freqData);
+      }
+
+      const voiceActive = rms > 0.014;
+      const rmsLevel = voiceActive ? Math.min(1, (rms - 0.012) * 8.5) : 0;
+      smoothedVoiceRatio += (rmsLevel - smoothedVoiceRatio) * (voiceActive ? 0.35 : 0.16);
+
+      if (!voiceActive) {
+        for (let i = 0; i < WAVE_POINT_COUNT; i++) {
+          smoothedPoints[i] *= 0.78;
+          if (smoothedPoints[i] < 0.005) smoothedPoints[i] = 0;
+        }
+      } else if (reducedMotion || !freqData) {
+        for (let i = 0; i < WAVE_POINT_COUNT; i++) {
+          smoothedPoints[i] += (smoothedVoiceRatio - smoothedPoints[i]) * 0.3;
+        }
+      } else {
+        const minBin = 2;
+        const maxBin = Math.min(freqData.length - 1, 74);
+        const span = Math.max(1, maxBin - minBin);
+        for (let i = 0; i < WAVE_POINT_COUNT; i++) {
+          // Mirror-like organic speech contour centered around vocal energy
+          const idxRatio = Math.abs((i / (WAVE_POINT_COUNT - 1)) * 2 - 1);
+          const bin = Math.min(maxBin, minBin + Math.floor((1 - idxRatio * 0.75) * span));
+          const freqNorm = (freqData[bin] || 0) / 255;
+          const target = Math.min(1, freqNorm * 0.65 + rmsLevel * 0.55);
+          const rate = target > smoothedPoints[i] ? 0.42 : 0.22;
+          smoothedPoints[i] += (target - smoothedPoints[i]) * rate;
+        }
+      }
+
+      const showVoice = voiceActive || smoothedVoiceRatio > 0.05;
+      waveCard?.classList.toggle('has-voice', showVoice);
+      if (recLabelEl) {
+        recLabelEl.textContent = showVoice ? 'Voice detected' : 'Listening — quiet';
+      }
+
+      drawVoiceLine(smoothedPoints, smoothedVoiceRatio, true);
+      waveRafId = requestAnimationFrame(tick);
+    };
+
+    waveRafId = requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', () => {
+    if (!$('#callOverlay')?.hidden) {
+      drawVoiceLine(smoothedPoints, smoothedVoiceRatio, Boolean(callRecorder && callRecorder.state === 'recording'));
+    }
+  });
+
+  if ($('#tabPeopleCall')) {
+    $('#tabPeopleCall').addEventListener('click', () => {
+      requestAnimationFrame(() => drawVoiceLine(smoothedPoints, smoothedVoiceRatio, Boolean(callRecorder && callRecorder.state === 'recording')));
+    });
+  }
+
+  function normalizeCallLang(code) {
+    const raw = String(code || '').trim().replace('_', '-');
+    if (!raw) return 'en-IN';
+    if (raw.includes('-')) {
+      const [lang, region] = raw.split('-', 2);
+      return `${lang.toLowerCase()}-${region.toUpperCase()}`;
+    }
+    const shortMap = {
+      en: 'en-IN',
+      english: 'en-IN',
+      ml: 'ml-IN',
+      malayalam: 'ml-IN',
+      ta: 'ta-IN',
+      tamil: 'ta-IN',
+      hi: 'hi-IN',
+      hindi: 'hi-IN',
+      kn: 'kn-IN',
+      kannada: 'kn-IN',
+      te: 'te-IN',
+      telugu: 'te-IN',
+      bn: 'bn-IN',
+      bengali: 'bn-IN',
+      mr: 'mr-IN',
+      marathi: 'mr-IN',
+      gu: 'gu-IN',
+      gujarati: 'gu-IN',
+      pa: 'pa-IN',
+      punjabi: 'pa-IN',
+      ur: 'ur-IN',
+      urdu: 'ur-IN',
+    };
+    return shortMap[raw.toLowerCase()] || raw.toLowerCase();
+  }
+
   function callSetStatus(text) {
     const el = $('#callStatus');
-    if (el) el.textContent = text;
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-loading', typeof text === 'string' && text.endsWith('…') && !text.startsWith('Listening'));
   }
 
   function callUpdateTimer() {
     callSeconds++;
-    const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
-    const s = String(callSeconds % 60).padStart(2, '0');
     const el = $('#callTimer');
-    if (el) el.textContent = `${m}:${s}`;
+    if (el) el.textContent = formatDuration(callSeconds);
   }
 
   function callAddTranscript(role, text) {
@@ -1304,6 +2474,7 @@ if ($('#callButton') && $('#callOverlay')) {
   }
 
   function callSpeak(text, lang) {
+    stopWaveMonitor('Bot speaking', false);
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window)) { resolve(); return; }
       window.speechSynthesis.cancel();
@@ -1334,9 +2505,17 @@ if ($('#callButton') && $('#callOverlay')) {
   }
 
   async function callRecordUser() {
-    if (callMuted || !callActive) return '';
-    callSetStatus('Listening…');
-    $('#callPulseWrap')?.classList.add('user-speaking');
+    if (callMuted || !callActive) {
+      stopWaveMonitor(callMuted ? 'Mic muted' : 'Mic ready', false);
+      return { text: '', error: '' };
+    }
+    callSetStatus('Listening… (speak clearly)');
+    const pulseEl = $('#callPulseWrap');
+    pulseEl?.classList.add('user-speaking');
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let browserTranscript = '';
 
     try {
       callStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1345,7 +2524,28 @@ if ($('#callButton') && $('#callOverlay')) {
       const chosenType = candidates.find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
       callRecorder = chosenType ? new MediaRecorder(callStream, { mimeType: chosenType }) : new MediaRecorder(callStream);
 
-      // Use AudioContext analyser for silence detection
+      // Start browser SpeechRecognition in parallel as an automatic fallback if server transcription is unconfigured
+      if (SpeechRec) {
+        try {
+          recognition = new SpeechRec();
+          recognition.lang = callLang || 'en-IN';
+          recognition.interimResults = true;
+          recognition.continuous = true;
+          recognition.onresult = (evt) => {
+            let txt = '';
+            for (let i = 0; i < evt.results.length; i++) {
+              txt += `${evt.results[i][0]?.transcript || ''} `;
+            }
+            if (txt.trim()) browserTranscript = txt.trim();
+          };
+          recognition.onerror = () => {};
+          recognition.start();
+        } catch (_) {
+          recognition = null;
+        }
+      }
+
+      // Use AudioContext time-domain RMS for reliable silence detection across microphones
       let audioCtx = null;
       let analyser = null;
       let silenceStart = 0;
@@ -1354,13 +2554,29 @@ if ($('#callButton') && $('#callOverlay')) {
 
       try {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
         const source = audioCtx.createMediaStreamSource(callStream);
         analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.3;
+        analyser.fftSize = 1024;
         source.connect(analyser);
       } catch (_) {
-        // Silence detection not available — will fall back to fixed timeout
+        audioCtx = null;
+        analyser = null;
+      }
+
+      const stopRecordingNow = () => {
+        if (callRecorder && callRecorder.state === 'recording') {
+          try { callRecorder.stop(); } catch (_) {}
+        }
+      };
+      if (pulseEl) {
+        pulseEl.title = 'Tap to finish speaking';
+        pulseEl.onclick = stopRecordingNow;
+      }
+      if (waveCard) {
+        waveCard.onclick = stopRecordingNow;
       }
 
       return await new Promise((resolve) => {
@@ -1369,51 +2585,65 @@ if ($('#callButton') && $('#callOverlay')) {
         });
 
         callRecorder.addEventListener('stop', () => {
-          $('#callPulseWrap')?.classList.remove('user-speaking');
+          pulseEl?.classList.remove('user-speaking');
+          if (pulseEl) pulseEl.onclick = null;
+          if (waveCard) waveCard.onclick = null;
           if (silenceCheckInterval) clearInterval(silenceCheckInterval);
+          stopWaveMonitor('Processing…', false);
+          if (recognition) { try { recognition.stop(); } catch (_) {} }
           if (audioCtx) { try { audioCtx.close(); } catch (_) {} }
           callStream?.getTracks().forEach((t) => t.stop());
           callStream = null;
 
-          if (!chunks.length) { resolve(''); return; }
+          if (!chunks.length) {
+            resolve({ text: browserTranscript, error: '' });
+            return;
+          }
 
           callSetStatus('Processing…');
           const mime = (callRecorder.mimeType || chosenType || 'audio/webm').split(';')[0];
           const blob = new Blob(chunks, { type: mime });
 
-          // Skip tiny recordings (< 1KB = almost certainly silence)
-          if (blob.size < 1000) { resolve(''); return; }
+          // Tiny blobs (< 300B) contain no audio frame
+          if (blob.size < 300) {
+            resolve({ text: browserTranscript, error: '' });
+            return;
+          }
 
           const reader = new FileReader();
           reader.onloadend = async () => {
             try {
               const b64 = String(reader.result || '').split(',')[1] || '';
-              if (!b64 || b64.length < 100) { resolve(''); return; }
+              if (!b64 || b64.length < 100) {
+                resolve({ text: browserTranscript, error: '' });
+                return;
+              }
               const result = await api('/api/transcribe', {
                 method: 'POST',
                 body: JSON.stringify({ audio: b64, mimeType: mime }),
               });
-              resolve(result.text || '');
+              const text = (result.text || '').trim() || browserTranscript;
+              resolve({ text, error: '' });
             } catch (err) {
               console.warn('Call transcription error:', err);
-              if (err?.status === 503 || err?.status === 502) {
-                toast(err.message || 'Voice transcription unavailable right now.');
+              if (browserTranscript) {
+                resolve({ text: browserTranscript, error: '' });
+              } else {
+                resolve({ text: '', error: err?.message || 'Voice transcription failed.' });
               }
-              resolve('');
             }
           };
-          reader.onerror = () => resolve('');
+          reader.onerror = () => resolve({ text: browserTranscript, error: '' });
           reader.readAsDataURL(blob);
         });
 
-        // Use timeslice to ensure data is captured progressively
-        callRecorder.start(500);
-
+        // Capture chunks progressively every 400ms
+        callRecorder.start(400);
         const recordStart = Date.now();
+        startWaveMonitor(analyser, recordStart);
 
-        // Silence detection: auto-stop after 1.5s of silence following speech
         if (analyser) {
-          const dataArray = new Uint8Array(analyser.frequencyBinCount);
+          const timeData = new Uint8Array(analyser.fftSize);
           silenceStart = Date.now();
 
           silenceCheckInterval = setInterval(() => {
@@ -1421,15 +2651,14 @@ if ($('#callButton') && $('#callOverlay')) {
               clearInterval(silenceCheckInterval);
               return;
             }
-
-            analyser.getByteFrequencyData(dataArray);
-            // Calculate average amplitude
-            let sum = 0;
-            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-            const avgAmplitude = sum / dataArray.length;
-
-            if (avgAmplitude > 12) {
-              // Speech detected
+            analyser.getByteTimeDomainData(timeData);
+            let sumSq = 0;
+            for (let i = 0; i < timeData.length; i++) {
+              const v = (timeData[i] - 128) / 128;
+              sumSq += v * v;
+            }
+            const rms = Math.sqrt(sumSq / timeData.length);
+            if (rms > 0.015 || browserTranscript.length > 0) {
               hasSpeech = true;
               silenceStart = Date.now();
             }
@@ -1437,32 +2666,28 @@ if ($('#callButton') && $('#callOverlay')) {
             const elapsed = Date.now() - recordStart;
             const silenceDuration = Date.now() - silenceStart;
 
-            // Auto-stop conditions:
-            // 1. After speech detected + 1.8s silence = user finished talking
-            // 2. No speech after 6s = nothing to hear
-            // 3. Hard max at 15s
             if ((hasSpeech && silenceDuration > 1800) ||
-                (!hasSpeech && elapsed > 6000) ||
+                (!hasSpeech && elapsed > 7000) ||
                 elapsed > 15000) {
-              if (callRecorder && callRecorder.state === 'recording') {
-                callRecorder.stop();
-              }
+              stopRecordingNow();
               clearInterval(silenceCheckInterval);
             }
           }, 150);
         } else {
-          // Fallback: no AudioContext, use fixed timeout
-          setTimeout(() => {
-            if (callRecorder && callRecorder.state === 'recording') {
-              callRecorder.stop();
-            }
-          }, 10000);
+          setTimeout(stopRecordingNow, 9000);
         }
       });
     } catch (err) {
       console.warn('Call recording error:', err);
-      $('#callPulseWrap')?.classList.remove('user-speaking');
-      return '';
+      pulseEl?.classList.remove('user-speaking');
+      if (pulseEl) pulseEl.onclick = null;
+      if (waveCard) waveCard.onclick = null;
+      stopWaveMonitor(err?.name === 'NotAllowedError' ? 'Microphone blocked' : 'Mic unavailable', true);
+      if (recognition) { try { recognition.stop(); } catch (_) {} }
+      const msg = err?.name === 'NotAllowedError'
+        ? 'Microphone access was denied. Allow mic permission in your browser and try again.'
+        : (err?.message || 'Could not access your microphone.');
+      return { text: '', error: msg, fatal: err?.name === 'NotAllowedError' };
     }
   }
 
@@ -1478,8 +2703,20 @@ if ($('#callButton') && $('#callOverlay')) {
 
     while (callActive) {
       // Record user
-      const userText = await callRecordUser();
+      const { text: userText, error: recError, fatal } = await callRecordUser();
       if (!callActive) break;
+
+      if (recError && !userText.trim()) {
+        callHistory.push({ role: 'bot', text: recError });
+        callAddTranscript('bot', recError);
+        callSetStatus(fatal ? 'Microphone blocked' : 'Voice service error');
+        toast(recError);
+        $('#callPulseWrap')?.classList.add('bot-speaking');
+        await callSpeak(recError, callLang);
+        $('#callPulseWrap')?.classList.remove('bot-speaking');
+        if (fatal || recError.includes('GEMINI_API_KEY') || recError.includes('API_KEY')) break;
+        continue;
+      }
 
       if (!userText.trim()) {
         const retry = "I didn't hear anything. Could you please repeat?";
@@ -1508,7 +2745,7 @@ if ($('#callButton') && $('#callOverlay')) {
         if (result.location) callExtracted.location = result.location;
         if (result.people_count) callExtracted.people_count = result.people_count;
         if (result.urgency) callExtracted.urgency = result.urgency;
-        if (result.language) callLang = result.language;
+        if (result.language) callLang = normalizeCallLang(result.language);
 
         const botReply = result.reply || "Thank you. Let me process that.";
         callHistory.push({ role: 'bot', text: botReply });
@@ -1590,10 +2827,14 @@ if ($('#callButton') && $('#callOverlay')) {
     callMuted = false;
     callLang = 'en-IN';
 
-    $('#callOverlay').hidden = false;
+    updatePeopleModeTabs('call');
+    if ($('#callStartWrap')) $('#callStartWrap').hidden = true;
+    if ($('#callLiveControls')) $('#callLiveControls').hidden = false;
     $('#callTimer').textContent = '00:00';
     $('#callTranscript').innerHTML = '';
     $('#callMuteBtn')?.classList.remove('active');
+    stopWaveMonitor('Bot speaking', true);
+    requestAnimationFrame(() => drawVoiceLine(smoothedPoints, 0, false));
     callTimerInterval = setInterval(callUpdateTimer, 1000);
 
     // Load voices (needed for some browsers)
@@ -1614,10 +2855,20 @@ if ($('#callButton') && $('#callOverlay')) {
       callStream = null;
     }
     clearInterval(callTimerInterval);
-    $('#callOverlay').hidden = true;
+    stopWaveMonitor('Mic ready', true);
+    if ($('#callLiveControls')) $('#callLiveControls').hidden = true;
+    if ($('#callStartWrap')) $('#callStartWrap').hidden = false;
+    callSetStatus('Call ended. Tap Start voice call to call again, or switch to Chat.');
   }
 
-  $('#callButton').addEventListener('click', () => {
+  stopPeopleCallIfActive = () => {
+    if (callActive) endCall();
+  };
+
+  $('#callButton')?.addEventListener('click', () => {
+    if (!callActive) startCall();
+  });
+  $('#callStartBtn')?.addEventListener('click', () => {
     if (!callActive) startCall();
   });
 
@@ -1627,6 +2878,9 @@ if ($('#callButton') && $('#callOverlay')) {
     callMuted = !callMuted;
     $('#callMuteBtn').classList.toggle('active', callMuted);
     $('#callMuteBtn').querySelector('span').textContent = callMuted ? 'Unmute' : 'Mute';
+    if (!callRecorder || callRecorder.state !== 'recording') {
+      setVoiceCardState({ listening: false, hasVoice: false, label: callMuted ? 'Mic muted' : 'Mic ready' });
+    }
   });
 
   $('#callSpeakerBtn')?.addEventListener('click', () => {
@@ -1762,7 +3016,7 @@ async function enterPeopleWorkspace(nextUser) {
   user = nextUser;
   if ($('#accessDenied')) $('#accessDenied').hidden = true;
   if ($('#workspace')) $('#workspace').hidden = false;
-  if ($('#chatLayout')) $('#chatLayout').hidden = false;
+  switchPeopleMode('chat');
   if ($('#signinButton')) $('#signinButton').hidden = !user.isGuest;
   if ($('#logoutButton')) $('#logoutButton').hidden = false;
   if ($('#notificationButton')) $('#notificationButton').hidden = false;
@@ -1794,23 +3048,29 @@ async function enterProtectedWorkspace(nextUser) {
   if ($('#logoutButton')) $('#logoutButton').hidden = false;
   if ($('#notificationButton')) $('#notificationButton').hidden = false;
   setStatus(`${user.displayName} · ${roleLabel(user.role)}`);
-  $('#workspaceEyebrow').textContent = roleLabel(user.role).toUpperCase();
+  if ($('#workspaceEyebrow')) $('#workspaceEyebrow').textContent = roleLabel(user.role).toUpperCase();
   startEvents();
   loadNotifications().catch(() => {});
   if (user.role === 'local_officer') {
-    $('#workspaceTitle').textContent = 'Local officer field desk';
+    if ($('#workspaceTitle')) $('#workspaceTitle').textContent = 'Local officer field desk';
+    updateWorkspaceModeTabs('work');
+    if ($('#officerGuidedChat')) $('#officerGuidedChat').hidden = true;
     $('#officerBoard').hidden = false;
     initOfficerMap();
     await loadOfficerReports();
   } else {
-    $('#workspaceTitle').textContent = 'Your response workspace';
-    $('#teamBoard').hidden = false;
+    if ($('#workspaceTitle')) $('#workspaceTitle').textContent = 'Your response workspace';
+    updateWorkspaceModeTabs('work');
     const { profile } = await api('/api/team/profile');
     if (profile) {
+      if ($('#teamWelcome')) $('#teamWelcome').hidden = true;
+      if ($('#teamGuidedChat')) $('#teamGuidedChat').hidden = true;
       $('#teamSetup').hidden = true;
+      $('#teamBoard').hidden = false;
+      updateWorkspaceModeTabs('work');
       await loadAssignments();
     } else {
-      showTeamSetup();
+      showTeamWelcome();
     }
   }
 }
@@ -1854,7 +3114,7 @@ if (pageKind === 'chooser') {
     });
   }
   if ($('#bannerLogoutButton')) {
-    $('#bannerLogoutButton').addEventListener('click', () => performLogout());
+    $('#bannerLogoutButton').addEventListener('click', () => withButtonLoading($('#bannerLogoutButton'), () => performLogout(), 'Signing out…'));
   }
 }
 
@@ -1969,21 +3229,20 @@ if (pageKind === 'login') {
           invite_code: String(form.get('invite_code') || ''),
         });
       }
-      $('#authSubmit').disabled = true;
-      try {
-        const data = await api(`/api/auth/${signupMode ? 'signup' : 'login'}`, {
-          method: 'POST',
-          body: JSON.stringify(body),
-          skipAuthReset: true,
-        });
-        setSessionState(data.sessionToken, data.user);
-        const dest = sanitizeNextUrl(nextRaw, data.user.role);
-        window.location.replace(dest);
-      } catch (error) {
-        toast(error.message);
-      } finally {
-        $('#authSubmit').disabled = false;
-      }
+      await withButtonLoading($('#authSubmit'), async () => {
+        try {
+          const data = await api(`/api/auth/${signupMode ? 'signup' : 'login'}`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+            skipAuthReset: true,
+          });
+          setSessionState(data.sessionToken, data.user);
+          const dest = sanitizeNextUrl(nextRaw, data.user.role);
+          window.location.replace(dest);
+        } catch (error) {
+          toast(error.message);
+        }
+      }, signupMode ? 'Creating account…' : 'Signing in…');
     });
   }
 }

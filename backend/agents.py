@@ -28,7 +28,6 @@ except Exception:  # pragma: no cover - fallback when run outside .venv
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
 CLEARANCE_RE = re.compile(
     r"\b(road clear(?:ed)?|block(?:age)? clear(?:ed)?|debris removed|route open|reopened|"
@@ -43,9 +42,6 @@ def llm_provider_info() -> tuple[str, str]:
     groq_model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
     if groq_key:
         return ("groq", groq_model)
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if gemini_key:
-        return ("gemini_fallback", os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL))
     return ("local_fallback", groq_model)
 
 
@@ -90,49 +86,8 @@ def _call_groq_json(system_prompt: str, user_prompt: str, temperature: float = 0
         content = data["choices"][0]["message"]["content"]
         return json.loads(_strip_json_fences(content))
     except (HTTPError, URLError, TimeoutError, KeyError, IndexError, ValueError, json.JSONDecodeError) as err:
-        print(f"Groq API unavailable ({model}); checking fallback: {err}", flush=True)
+        print(f"Groq API unavailable ({model}); using local fallback: {err}", flush=True)
         return None
-
-
-def _call_gemini_json(prompt: str, schema: dict, temperature: float = 0.0) -> dict | None:
-    """Optional secondary LLM fallback using Gemini if GROQ_API_KEY is unset."""
-    key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not key:
-        return None
-    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
-    body = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": temperature,
-            "responseMimeType": "application/json",
-            "responseSchema": schema,
-        },
-    }
-    req = Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": key},
-        method="POST",
-    )
-    try:
-        with urlopen(req, timeout=20) as resp:
-            result = json.loads(resp.read())
-        text = result["candidates"][0]["content"]["parts"][0]["text"]
-        return json.loads(_strip_json_fences(text))
-    except (HTTPError, URLError, TimeoutError, KeyError, IndexError, ValueError, json.JSONDecodeError) as err:
-        print(f"Gemini fallback unavailable: {err}", flush=True)
-        return None
-
-
-def _call_llm_json(system_prompt: str, user_prompt: str, gemini_schema: dict | None = None, temperature: float = 0.0) -> dict | None:
-    """Prefer Groq openai/gpt-oss-120b; fall back to Gemini only if GROQ_API_KEY is missing."""
-    if os.getenv("GROQ_API_KEY", "").strip():
-        res = _call_groq_json(system_prompt, user_prompt, temperature=temperature)
-        if res is not None:
-            return res
-    if gemini_schema is not None and os.getenv("GEMINI_API_KEY", "").strip():
-        return _call_gemini_json(f"{system_prompt}\n\n{user_prompt}", gemini_schema, temperature=temperature)
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -193,18 +148,7 @@ def _normalize_triage(parsed: dict, message: str) -> dict:
 
 
 def triage_node(message: str, location_label: str) -> dict:
-    """Extract request fields using Groq openai/gpt-oss-120b (with Gemini / regex fallback)."""
-    schema = {
-        "type": "OBJECT",
-        "properties": {
-            "category": {"type": "STRING", "enum": ["food", "rescue", "hospital", "other"]},
-            "people_count": {"type": "INTEGER"},
-            "urgency": {"type": "STRING", "enum": ["normal", "urgent", "critical"]},
-            "summary": {"type": "STRING"},
-            "rescue_type": {"type": "STRING", "enum": ["flood", "structural", "stranded", "other"], "nullable": True},
-        },
-        "required": ["category", "people_count", "urgency", "summary"],
-    }
+    """Extract request fields using Groq openai/gpt-oss-120b (with regex fallback)."""
     system_prompt = (
         "Classify this community disaster help request. Do not invent facts. "
         "Return JSON with keys: category (food|rescue|hospital|other), people_count (integer, 0 if unstated), "
@@ -212,7 +156,7 @@ def triage_node(message: str, location_label: str) -> dict:
         "(flood|structural|stranded|other when category=='rescue', else null)."
     )
     user_prompt = f"Location: {location_label}\nRequest: {message}"
-    parsed = _call_llm_json(system_prompt, user_prompt, gemini_schema=schema, temperature=0.0)
+    parsed = _call_groq_json(system_prompt, user_prompt, temperature=0.0)
     if parsed is not None:
         try:
             return _normalize_triage(parsed, message)
@@ -376,16 +320,6 @@ def _fallback_officer_report(message: str) -> dict:
 
 def analyze_officer_report(message: str, location_label: str) -> dict:
     """Classify an officer's report (and detect road-cleared status) via Groq gpt-oss-120b."""
-    schema = {
-        "type": "OBJECT",
-        "properties": {
-            "hazard_type": {"type": "STRING", "enum": ["rockfall", "landslide", "flood", "road_blockage", "other"]},
-            "severity": {"type": "STRING", "enum": ["low", "medium", "high", "critical"]},
-            "summary": {"type": "STRING"},
-            "is_clearance": {"type": "BOOLEAN"},
-        },
-        "required": ["hazard_type", "severity", "summary"],
-    }
     system_prompt = (
         "Analyze this local officer's first-hand field report for a Wayanad hazard map. "
         "Use only facts in the report. Return JSON with: "
@@ -393,7 +327,7 @@ def analyze_officer_report(message: str, location_label: str) -> dict:
         "summary (concise factual summary), and is_clearance (true ONLY if the report states a blockage/road/hazard has been cleared or reopened)."
     )
     user_prompt = f"Reported location: {location_label}\nOfficer report: {message}"
-    parsed = _call_llm_json(system_prompt, user_prompt, gemini_schema=schema, temperature=0.0)
+    parsed = _call_groq_json(system_prompt, user_prompt, temperature=0.0)
     if parsed is not None:
         try:
             if parsed.get("hazard_type") not in {"rockfall", "landslide", "flood", "road_blockage", "other"}:
@@ -443,7 +377,6 @@ def generate_route_advisory(category: str, location_label: str, raw_message: str
             f"- [{src}] {h.get('hazard_type', 'hazard')} (severity: {h.get('severity', 'medium')}, "
             f"{h.get('distance_km', 0)} km away at {h.get('location_label', '')}): {h.get('summary', '')}"
         )
-    schema = {"type": "OBJECT", "properties": {"suggestion": {"type": "STRING"}}, "required": ["suggestion"]}
     system_prompt = (
         "You are an emergency dispatch coordinator in Wayanad, Kerala. "
         "Given a help request and nearby active hazard reports, return JSON {\"suggestion\": \"...\"} "
@@ -453,7 +386,7 @@ def generate_route_advisory(category: str, location_label: str, raw_message: str
         f"Dispatched team type: {category}\nDestination: {location_label}\n"
         f"Help request: {raw_message}\nNearby active hazards:\n" + "\n".join(hazard_lines)
     )
-    parsed = _call_llm_json(system_prompt, user_prompt, gemini_schema=schema, temperature=0.1)
+    parsed = _call_groq_json(system_prompt, user_prompt, temperature=0.1)
     if parsed and isinstance(parsed.get("suggestion"), str) and parsed["suggestion"].strip():
         return parsed["suggestion"].strip()[:400]
     return _fallback_route_suggestion(category, location_label, hazards)

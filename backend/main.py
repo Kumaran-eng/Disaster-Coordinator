@@ -420,7 +420,7 @@ WAYANAD_LANDMARKS: dict[str, tuple[float, float]] = {
 
 
 def geocode_landmark(text: str) -> tuple[float, float] | None:
-    """Resolve a natural-language location to (lat, lon) using the local gazetteer + Gemini fallback."""
+    """Resolve a natural-language location to (lat, lon) using the local gazetteer + Groq fallback."""
     if not text or not text.strip():
         return None
     normalised = text.lower().strip()
@@ -435,285 +435,294 @@ def geocode_landmark(text: str) -> tuple[float, float] | None:
     if best_match:
         return best_match
 
-    # 2. Groq (openai/gpt-oss-120b) or Gemini fallback for unknown places
+    # 2. Groq (openai/gpt-oss-120b) fallback for unknown places
     from urllib.request import Request, urlopen
-    from urllib.error import HTTPError, URLError
 
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    if groq_key:
-        groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
-        groq_body = {
-            "model": groq_model,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": 'Return JSON {"latitude": number, "longitude": number} for Wayanad, Kerala locations. Fallback center: 11.6854, 76.1320.'},
-                {"role": "user", "content": f"Location in or near Wayanad district, Kerala, India: \"{text}\""},
-            ],
-        }
-        greq = Request(
-            "https://api.groq.com/openai/v1/chat/completions",
-            data=json.dumps(groq_body).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {groq_key}", "User-Agent": "CommunitySupport/1.0"},
-            method="POST",
-        )
-        try:
-            with urlopen(greq, timeout=15) as resp:
-                parsed = json.loads(json.loads(resp.read())["choices"][0]["message"]["content"])
-            lat, lon = float(parsed["latitude"]), float(parsed["longitude"])
-            if math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180:
-                return (lat, lon)
-        except Exception as error:
-            print(f"Geocode Groq fallback error: {error}", flush=True)
+    if not groq_key:
+        return None
 
-    key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not key:
-        return None   # can't geocode without API key — not critical
-
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    prompt = (
-        f"The user describes a location in or near Wayanad district, Kerala, India: \"{text}\"\n"
-        "Return your best estimate of the latitude and longitude for this location as JSON: "
-        '{"latitude": number, "longitude": number}\n'
-        "If you cannot determine the location, return {\"latitude\": 11.6854, \"longitude\": 76.1320} (Wayanad center)."
-    )
-    body = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0,
-            "responseMimeType": "application/json",
-            "responseSchema": {
-                "type": "OBJECT",
-                "properties": {
-                    "latitude": {"type": "NUMBER"},
-                    "longitude": {"type": "NUMBER"},
-                },
-                "required": ["latitude", "longitude"],
-            },
-        },
+    groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
+    groq_body = {
+        "model": groq_model,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": 'Return JSON {"latitude": number, "longitude": number} for Wayanad, Kerala locations. Fallback center: 11.6854, 76.1320.'},
+            {"role": "user", "content": f"Location in or near Wayanad district, Kerala, India: \"{text}\""},
+        ],
     }
-    request = Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+    greq = Request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        data=json.dumps(groq_body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {groq_key}", "User-Agent": "CommunitySupport/1.0"},
         method="POST",
     )
     try:
-        with urlopen(request, timeout=15) as response:
-            result = json.loads(response.read())
-        parts = result["candidates"][0].get("content", {}).get("parts", [])
-        parsed = json.loads("".join(part.get("text", "") for part in parts))
+        with urlopen(greq, timeout=15) as resp:
+            parsed = json.loads(json.loads(resp.read())["choices"][0]["message"]["content"])
         lat, lon = float(parsed["latitude"]), float(parsed["longitude"])
         if math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180:
             return (lat, lon)
     except Exception as error:
-        print(f"Geocode Gemini fallback error: {error}", flush=True)
+        print(f"Geocode Groq fallback error: {error}", flush=True)
     return None
 
 
-def transcribe_audio(audio_b64: str, mime_type: str = "audio/webm") -> str:
-    """Transcribe recorded audio via Groq Whisper (preferred when GROQ_API_KEY is set) or Gemini."""
+DEFAULT_GEMINI_VOICE_MODEL = "gemini-3.5-flash"
+DEFAULT_GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-flash"
+_BCP47_LANGUAGE_MAP = {
+    "en": "en-IN",
+    "english": "en-IN",
+    "ml": "ml-IN",
+    "malayalam": "ml-IN",
+    "ta": "ta-IN",
+    "tamil": "ta-IN",
+    "hi": "hi-IN",
+    "hindi": "hi-IN",
+    "kn": "kn-IN",
+    "kannada": "kn-IN",
+    "te": "te-IN",
+    "telugu": "te-IN",
+    "bn": "bn-IN",
+    "bengali": "bn-IN",
+    "mr": "mr-IN",
+    "marathi": "mr-IN",
+    "gu": "gu-IN",
+    "gujarati": "gu-IN",
+    "pa": "pa-IN",
+    "punjabi": "pa-IN",
+    "ur": "ur-IN",
+    "urdu": "ur-IN",
+}
+
+
+def normalize_voice_language(code: str | None) -> str:
+    """Normalize a returned language code or name to a BCP-47 locale tag."""
+    raw = str(code or "").strip().replace("_", "-")
+    if not raw:
+        return "en-IN"
+    if "-" in raw:
+        lang, region = raw.split("-", 1)
+        return f"{lang.lower()}-{region.upper()}"
+    return _BCP47_LANGUAGE_MAP.get(raw.lower(), raw.lower())
+
+
+def _dedupe_models(models: list[str]) -> list[str]:
+    """Preserve order while removing empty and duplicate model IDs."""
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for m in models:
+        name = (m or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            ordered.append(name)
+    return ordered
+
+
+def _gemini_voice_chat_models() -> list[str]:
+    """Return ordered multilingual Gemini chat models (primary + fallback)."""
+    configured = os.getenv("GEMINI_VOICE_MODEL", "").strip() or os.getenv("GEMINI_MODEL", "").strip()
+    return _dedupe_models([configured or DEFAULT_GEMINI_VOICE_MODEL, "gemini-3.6-flash", "gemini-3.5-flash-lite"])
+
+
+def _gemini_transcribe_models() -> list[str]:
+    """Return ordered multilingual Gemini speech-to-text models (primary + fast fallback)."""
+    configured = (
+        os.getenv("GEMINI_TRANSCRIBE_MODEL", "").strip()
+        or os.getenv("GEMINI_VOICE_MODEL", "").strip()
+        or os.getenv("GEMINI_MODEL", "").strip()
+    )
+    return _dedupe_models([configured or DEFAULT_GEMINI_TRANSCRIBE_MODEL, "gemini-flash-lite-latest", "gemini-3.5-flash-lite"])
+
+
+def _call_gemini_generate(model: str, body: dict, gemini_key: str, timeout: int = 30) -> dict:
+    """Invoke Gemini v1beta generateContent and return parsed JSON."""
     from urllib.request import Request, urlopen
-    from urllib.error import HTTPError, URLError
 
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    if groq_key:
-        ext_map = {
-            "audio/webm": "webm",
-            "audio/mp4": "mp4",
-            "audio/ogg": "ogg",
-            "audio/wav": "wav",
-            "audio/mpeg": "mp3",
-            "audio/aac": "aac",
-        }
-        ext = ext_map.get(mime_type, "webm")
-        raw_audio = base64.b64decode(audio_b64)
-        boundary = f"----CommunitySupportBoundary{secrets.token_hex(8)}"
-        parts_bytes = [
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n".encode("utf-8"),
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.{ext}\"\r\nContent-Type: {mime_type}\r\n\r\n".encode("utf-8"),
-            raw_audio,
-            f"\r\n--{boundary}--\r\n".encode("utf-8"),
-        ]
-        payload = b"".join(parts_bytes)
-        req = Request(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-            data=payload,
-            headers={
-                "Content-Type": f"multipart/form-data; boundary={boundary}",
-                "Authorization": f"Bearer {groq_key}",
-                "User-Agent": "CommunitySupport/1.0",
-            },
-            method="POST",
-        )
-        try:
-            with urlopen(req, timeout=30) as response:
-                result = json.loads(response.read())
-            return str(result.get("text") or "").strip()
-        except (HTTPError, URLError, TimeoutError, KeyError, json.JSONDecodeError) as error:
-            print(f"Groq Whisper transcription error: {error}", flush=True)
-            if not os.getenv("GEMINI_API_KEY", "").strip():
-                raise AppError(503, "Voice transcription is temporarily unavailable. Please type your request instead.")
-
-    key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not key:
-        raise AppError(503, "Voice transcription is unavailable: configure GROQ_API_KEY or GEMINI_API_KEY.")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    body = {
-        "contents": [{
-            "parts": [
-                {"inlineData": {"mimeType": mime_type, "data": audio_b64}},
-                {"text": "Transcribe the spoken words in this audio exactly as said. The speaker may be using English, Tamil, Malayalam, Hindi, Kannada, or Telugu. Return only the transcript text, nothing else. If the audio is completely silent or unintelligible, return an empty string. Even if the audio is short or quiet, try your best to transcribe any words you can detect."},
-            ]
-        }],
-        "generationConfig": {"temperature": 0},
-    }
-    request = Request(
+    req = Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": gemini_key,
+        },
         method="POST",
     )
-    try:
-        with urlopen(request, timeout=30) as response:
-            result = json.loads(response.read())
-        parts = result["candidates"][0].get("content", {}).get("parts", [])
-        text = "".join(part.get("text", "") for part in parts)
-        return text.strip()
-    except (HTTPError, URLError, TimeoutError) as error:
-        print(f"Gemini transcription error: {error}", flush=True)
+    with urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def transcribe_audio(audio_b64: str, mime_type: str = "audio/webm") -> str:
+    """Transcribe spoken audio across 85+ languages via Google Gemini (`GEMINI_API_KEY` for voice only)."""
+    from urllib.error import HTTPError, URLError
+
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not gemini_key:
+        raise AppError(503, "Voice transcription is unavailable: configure GEMINI_API_KEY.")
+
+    last_error: Exception | None = None
+    for voice_model in _gemini_transcribe_models():
+        audio_part = {"inline_data": {"mime_type": mime_type, "data": audio_b64}}
+        if "transcribe" in voice_model.lower():
+            # Dedicated ASR models natively auto-detect 85+ locales and return empty content on silence.
+            body = {"contents": [{"parts": [audio_part]}]}
+        else:
+            body = {
+                "contents": [{
+                    "parts": [
+                        {
+                            "text": (
+                                "Transcribe this audio recording accurately in whatever language or mix of languages is spoken "
+                                "(English, Malayalam, Tamil, Hindi, Kannada, Telugu, or any other language), preserving "
+                                "Wayanad place names and numbers accurately. "
+                                "Return ONLY the spoken words as plain text with no commentary. "
+                                "If the recording is silent, static, or has no intelligible speech, return an empty string."
+                            )
+                        },
+                        audio_part,
+                    ]
+                }],
+                "generationConfig": {"temperature": 0.0},
+            }
+        try:
+            result = _call_gemini_generate(voice_model, body, gemini_key, timeout=12)
+            parts = (result.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            text = " ".join(
+                str(p.get("text") or (p.get("audioTranscription") or {}).get("text") or "")
+                for p in parts
+            ).strip()
+            if re.fullmatch(r"[\[(]?\s*(silence|no speech|inaudible|none|empty)\s*[\])]?\.?", text, re.IGNORECASE):
+                return ""
+            return text
+        except (HTTPError, URLError, TimeoutError) as error:
+            print(f"Gemini voice transcription error ({voice_model}): {error}", flush=True)
+            last_error = error
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
+            print(f"Gemini voice parse error ({voice_model}): {error}", flush=True)
+            raise AppError(502, "Could not read the transcription result. Please try again.")
+
+    if last_error:
         raise AppError(503, "Voice transcription is temporarily unavailable. Please type your request instead.")
-    except (KeyError, IndexError, json.JSONDecodeError) as error:
-        print(f"Gemini transcription parse error: {error}", flush=True)
-        raise AppError(502, "Could not read the transcription result. Please try again.")
+    return ""
+
+
+def _fallback_voice_chat_turn(history: list[dict]) -> dict:
+    """Slot-filling voice fallback when GEMINI_API_KEY is unset or unavailable."""
+    from backend.agents import _fallback as triage_fallback
+
+    combined_user = " ".join(
+        str(e.get("text") or "") for e in history if e.get("role") == "user"
+    ).strip()
+    triage = triage_fallback(combined_user)
+    category = triage["category"] if triage["category"] in {"food", "rescue", "hospital"} else None
+    people_count = triage["people_count"] if triage["people_count"] >= 1 else None
+    urgency = triage["urgency"]
+
+    location = None
+    lower = combined_user.lower()
+    best_len = 0
+    for name in WAYANAD_LANDMARKS:
+        if name in lower and len(name) > best_len:
+            location = name.title()
+            best_len = len(name)
+    if not location:
+        m = re.search(r"\b(?:at|near|in|from|to)\s+([a-zA-Z0-9\s]{3,40})", combined_user, re.IGNORECASE)
+        if m:
+            location = m.group(1).strip(" .,!?")
+
+    complete = bool(category and location and people_count)
+    if complete:
+        reply = f"Got it — {category} help for {people_count} people at {location}."
+    elif not category:
+        reply = "What kind of help do you need: food, rescue, or hospital?"
+    elif not location:
+        reply = f"Got it, {category} help. Where are you located?"
+    else:
+        reply = f"Okay, {category} help near {location}. How many people need help?"
+
+    return {
+        "reply": reply,
+        "language": "en-IN",
+        "category": category,
+        "location": location,
+        "people_count": people_count,
+        "urgency": urgency,
+        "complete": complete,
+    }
 
 
 def voice_chat_turn(history: list[dict]) -> dict:
-    """Multi-turn voice conversation using Groq openai/gpt-oss-120b (with Gemini fallback)."""
-    from urllib.request import Request, urlopen
+    """Multi-turn multilingual voice conversation powered by Google Gemini (`GEMINI_API_KEY` for voice only), with local fallback."""
     from urllib.error import HTTPError, URLError
 
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not gemini_key:
+        return _fallback_voice_chat_turn(history)
+
     system_prompt = (
-        "You are a voice assistant for a community disaster-response helpline in Wayanad, Kerala. "
+        "You are a multilingual voice assistant for a community disaster-response helpline in Wayanad, Kerala. "
         "You are on a phone call with someone who needs help. Speak naturally and briefly like a real call-center operator. "
         "Your job is to collect THREE things from the caller:\n"
         "1. **category**: what kind of help — food, rescue, or hospital\n"
         "2. **location**: where they are (landmark, village, road name)\n"
         "3. **people_count**: how many people need help (must be a number >= 1)\n\n"
         "Rules:\n"
-        "- **LANGUAGE MATCHING (CRITICAL)**: Detect which language the caller is speaking — Tamil, Malayalam, Hindi, English, Kannada, Telugu, etc. "
-        "ALWAYS reply in the SAME language the caller uses. If they speak Tamil, your reply MUST be in Tamil. "
-        "If they speak Malayalam, reply in Malayalam. If they mix languages, reply in the dominant language they used. "
-        "Set the 'language' field to the BCP-47 code of the language you reply in (e.g. 'ta-IN' for Tamil, 'ml-IN' for Malayalam, "
-        "'hi-IN' for Hindi, 'en-IN' for English, 'kn-IN' for Kannada, 'te-IN' for Telugu).\n"
+        "- **LANGUAGE MATCHING (CRITICAL)**: Detect whatever language the caller is speaking (English, Malayalam, Tamil, Hindi, Kannada, Telugu, Bengali, Marathi, Arabic, or any other language — including code-mixed speech like Tanglish/Manglish/Hinglish). "
+        "ALWAYS reply in the SAME language and script (natural spoken phrasing) that the caller used. "
+        "Set the 'language' field to a full BCP-47 locale code such as 'ta-IN', 'ml-IN', 'hi-IN', 'en-IN', 'kn-IN', 'te-IN', 'bn-IN', 'mr-IN', etc.\n"
         "- If the caller mentions enough info in one sentence, extract everything at once.\n"
-        "- If anything is missing, ask ONE short follow-up question for the most important missing field.\n"
+        "- If anything is missing, ask ONE short follow-up question for the most important missing field in the caller's language.\n"
         "- Keep your replies under 2 sentences. Sound warm and urgent like an emergency operator.\n"
         "- When you detect urgency words (trapped, bleeding, drowning, critical, or equivalents in any language), set urgency to 'critical' or 'urgent'.\n"
-        "- Do NOT ask for confirmation once you have all three fields — just mark complete.\n\n"
-        "Return your response as JSON with these fields:\n"
-        '{"reply": "your spoken response in the CALLER\'S language", '
-        '"language": "BCP-47 code like ta-IN, ml-IN, hi-IN, en-IN", '
-        '"category": "food" | "rescue" | "hospital" | null, '
-        '"location": "extracted location string" | null, '
-        '"people_count": number | null, '
-        '"urgency": "normal" | "urgent" | "critical", '
-        '"complete": true | false}\n\n'
-        "Set complete=true ONLY when category, location, AND people_count are all filled."
+        "- Do NOT ask for confirmation once you have all three fields — just mark complete.\n"
+        "- Set complete=true ONLY when category, location, AND people_count are all filled."
     )
 
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    if groq_key:
-        groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
-        msgs = [{"role": "system", "content": system_prompt}]
-        for entry in history:
-            msgs.append({"role": "user" if entry.get("role") == "user" else "assistant", "content": entry["text"]})
-        gbody = {
-            "model": groq_model,
+    contents = [
+        {"role": "user" if entry.get("role") == "user" else "model", "parts": [{"text": str(entry["text"])}]}
+        for entry in history
+    ]
+    gbody = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": {
             "temperature": 0.2,
-            "response_format": {"type": "json_object"},
-            "messages": msgs,
-        }
-        greq = Request(
-            "https://api.groq.com/openai/v1/chat/completions",
-            data=json.dumps(gbody).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {groq_key}", "User-Agent": "CommunitySupport/1.0"},
-            method="POST",
-        )
+            "responseMimeType": "application/json",
+            "responseSchema": {
+                "type": "OBJECT",
+                "properties": {
+                    "reply": {"type": "STRING"},
+                    "language": {"type": "STRING"},
+                    "category": {"type": "STRING", "enum": ["food", "rescue", "hospital"], "nullable": True},
+                    "location": {"type": "STRING", "nullable": True},
+                    "people_count": {"type": "INTEGER", "nullable": True},
+                    "urgency": {"type": "STRING", "enum": ["normal", "urgent", "critical"]},
+                    "complete": {"type": "BOOLEAN"},
+                },
+                "required": ["reply", "language", "urgency", "complete"],
+            },
+        },
+    }
+    for voice_model in _gemini_voice_chat_models():
         try:
-            with urlopen(greq, timeout=25) as resp:
-                parsed = json.loads(json.loads(resp.read())["choices"][0]["message"]["content"])
+            resp = _call_gemini_generate(voice_model, gbody, gemini_key, timeout=15)
+            raw_json = resp["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(raw_json)
             parsed.setdefault("reply", "I didn't catch that. Could you repeat?")
-            parsed.setdefault("language", "en-IN")
+            parsed["language"] = normalize_voice_language(parsed.get("language"))
             parsed.setdefault("complete", False)
             parsed.setdefault("urgency", "normal")
             if parsed.get("people_count") is not None:
                 parsed["people_count"] = max(0, int(parsed["people_count"]))
             return parsed
-        except (HTTPError, URLError, TimeoutError, KeyError, IndexError, ValueError, json.JSONDecodeError) as error:
-            print(f"Voice chat Groq error: {error}", flush=True)
-            if not os.getenv("GEMINI_API_KEY", "").strip():
-                raise AppError(503, "Voice assistant temporarily unavailable.")
+        except (HTTPError, URLError, TimeoutError) as error:
+            print(f"Voice chat Gemini error ({voice_model}): {error}", flush=True)
+        except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
+            print(f"Voice chat Gemini parse error ({voice_model}): {error}", flush=True)
+            return _fallback_voice_chat_turn(history)
 
-    key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not key:
-        raise AppError(503, "Voice chat unavailable: configure GROQ_API_KEY or GEMINI_API_KEY.")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-
-    contents = []
-    for entry in history:
-        role = "user" if entry.get("role") == "user" else "model"
-        contents.append({"role": role, "parts": [{"text": entry["text"]}]})
-
-    schema = {
-        "type": "OBJECT",
-        "properties": {
-            "reply": {"type": "STRING"},
-            "language": {"type": "STRING"},
-            "category": {"type": "STRING", "nullable": True},
-            "location": {"type": "STRING", "nullable": True},
-            "people_count": {"type": "INTEGER", "nullable": True},
-            "urgency": {"type": "STRING", "enum": ["normal", "urgent", "critical"]},
-            "complete": {"type": "BOOLEAN"},
-        },
-        "required": ["reply", "language", "complete"],
-    }
-
-    body = {
-        "systemInstruction": {"parts": [{"text": system_prompt}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.3,
-            "responseMimeType": "application/json",
-            "responseSchema": schema,
-        },
-    }
-
-    request = Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": key},
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=25) as response:
-            result = json.loads(response.read())
-        parts = result["candidates"][0].get("content", {}).get("parts", [])
-        text = "".join(part.get("text", "") for part in parts)
-        parsed = json.loads(text)
-        parsed.setdefault("reply", "I didn't catch that. Could you repeat?")
-        parsed.setdefault("language", "en-IN")
-        parsed.setdefault("complete", False)
-        parsed.setdefault("urgency", "normal")
-        if parsed.get("people_count") is not None:
-            parsed["people_count"] = max(0, int(parsed["people_count"]))
-        return parsed
-    except (HTTPError, URLError, TimeoutError) as error:
-        print(f"Voice chat Gemini error: {error}", flush=True)
-        raise AppError(503, "Voice assistant temporarily unavailable.")
-    except (KeyError, IndexError, ValueError, json.JSONDecodeError) as error:
-        print(f"Voice chat parse error: {error}", flush=True)
-        return {"reply": "Sorry, I didn't understand. Could you say that again?", "language": "en-IN", "complete": False, "urgency": "normal"}
+    return _fallback_voice_chat_turn(history)
 
 
 RESCUE_EQUIPMENT_REQUIRED: dict[str, str | None] = {
@@ -1402,7 +1411,9 @@ watchdog_stop_event = threading.Event()
 
 
 def start_watchdog_agent():
-    """Launch background watchdog thread checking timeouts, unmatched requests, clusters, and stale hazards."""
+    """Optional background watchdog thread (disabled by default so agents run only on live requests/events)."""
+    if os.getenv("ENABLE_BACKGROUND_WATCHDOG", "false").strip().lower() != "true":
+        return None
     interval = max(10, int(os.getenv("WATCHDOG_INTERVAL_SECONDS", "30")))
 
     def _loop():
@@ -1532,7 +1543,18 @@ class Handler(BaseHTTPRequestHandler):
             with db() as connection:
                 connection.execute("SELECT 1").fetchone()
             provider, active_model = llm_provider_info()
-            self._json(200, {"status": "ok", "database": "sqlite", "provider": provider, "model": active_model})
+            voice_model = _gemini_voice_chat_models()[0]
+            transcribe_model = _gemini_transcribe_models()[0]
+            voice_provider = "gemini" if os.getenv("GEMINI_API_KEY", "").strip() else "local_fallback"
+            self._json(200, {
+                "status": "ok",
+                "database": "sqlite",
+                "provider": provider,
+                "model": active_model,
+                "voiceProvider": voice_provider,
+                "voiceModel": voice_model,
+                "voiceTranscribeModel": transcribe_model,
+            })
         elif path == "/api/auth/me":
             self._json(200, {"user": user_json(self._user())})
         elif path == "/api/team/profile":
@@ -1598,8 +1620,16 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/notifications":
             user = self._user()
             with db() as connection:
-                rows = connection.execute("SELECT id,event_type,payload,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50", (user["id"],)).fetchall()
-            self._json(200, {"notifications": [{"id": row["id"], "type": row["event_type"], "payload": json.loads(row["payload"]), "createdAt": row["created_at"]} for row in rows]})
+                rows = connection.execute(
+                    "SELECT id,event_type,payload,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
+                    (user["id"],),
+                ).fetchall()
+            self._json(200, {
+                "notifications": [
+                    {"id": row["id"], "type": row["event_type"], "payload": json.loads(row["payload"]), "createdAt": row["created_at"]}
+                    for row in rows
+                ]
+            })
         else:
             self._static(path)
 
@@ -1810,6 +1840,9 @@ class Handler(BaseHTTPRequestHandler):
         latitude, longitude = self._resolve_coordinates(body, location)
         analysis = analyze_officer_report(message, location)
         is_clearance = bool(analysis.get("is_clearance"))
+        explicit_severity = str(body.get("severity") or "").strip().lower()
+        if not is_clearance and explicit_severity in {"low", "medium", "high", "critical"}:
+            analysis["severity"] = explicit_severity
         report_status = "cleared" if is_clearance else "active"
         report_id = secrets.token_hex(16)
         with db() as connection:
@@ -1913,7 +1946,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"profile": row, "retriedRequests": retried_count})
 
     def _transcribe(self, body: dict):
-        """Accept base64-encoded audio and return the Gemini transcript."""
+        """Accept base64-encoded audio and return the Gemini voice transcript."""
         audio_data = body.get("audio", "")
         if not isinstance(audio_data, str) or len(audio_data) < 100:
             raise AppError(422, "No audio data received. Please try recording again.")
@@ -2058,11 +2091,16 @@ class Handler(BaseHTTPRequestHandler):
 
         agent_notes = ""
         paired_clearance_id = None
-        advisories = []
+        advisories = build_route_advisories(
+            triage["category"], existing["location_label"], combined_raw, existing["latitude"], existing["longitude"], exclude_request_id=request_id
+        )
+        with db() as connection:
+            connection.execute("UPDATE help_requests SET route_advisories=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(advisories), request_id))
         if triage["route"] in {"food", "rescue", "hospital"}:
             dres = dispatch_request(request_id)
             new_status = dres["status"]
-            advisories = dres.get("routeAdvisories", [])
+            if dres.get("routeAdvisories"):
+                advisories = dres["routeAdvisories"]
             agent_notes = dres.get("agentNotes", "")
             paired_clearance_id = dres.get("pairedClearanceId")
         elif clarification_q:
@@ -2071,6 +2109,11 @@ class Handler(BaseHTTPRequestHandler):
                 "status": new_status,
                 "question": clarification_q,
             })
+        if PEOPLE_HAZARD_RE.search(combined_raw):
+            urgency_sev = {"critical": "critical", "urgent": "high", "normal": "medium"}.get(triage["urgency"], "medium")
+            refresh_active_assignment_advisories(
+                existing["latitude"], existing["longitude"], "reported_hazard", urgency_sev, exclude_request_id=request_id
+            )
 
         self._json(200, {
             "requestId": request_id,
