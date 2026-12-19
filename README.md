@@ -33,6 +33,7 @@
 </div>
 
 <br>
+TEAM_INVITE_CODE=wayanad-local-team-setup
 
 > **The hard part isn't classifying a help message. It's dispatching around live road blockages without overwhelming teams.**  
 > Most emergency tools just log requests into a static feed. **Community Support** uses a LangGraph tool-calling coordinator (`openai/gpt-oss-120b` via Groq) backed by SQLite, Server-Sent Events (SSE), Leaflet satellite/heat maps, and Gemini Voice (`gemini-3.5-flash`) — cross-checking every dispatch against live officer and citizen road hazards before assigning a team.
